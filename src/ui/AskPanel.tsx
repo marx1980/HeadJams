@@ -58,7 +58,13 @@ export function AskPanel({ project, onKeep, onAudition, playing, voice, onAction
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="ask-panel">
-      <form className={`ask-row${canListen ? ' with-voice' : ''}`} onSubmit={(event) => { event.preventDefault(); if (text.trim()) ask(text); }}>
+      <form className={`ask-row${canListen ? ' with-voice' : ''}`} onSubmit={(event) => {
+        event.preventDefault();
+        if (!text.trim()) return;
+        ask(text);
+        // The on-screen keyboard would cover the answers.
+        if (window.matchMedia?.('(pointer: coarse)').matches) inputRef.current?.blur();
+      }}>
         <input id="ask-input" ref={inputRef} aria-label="Ask" value={text} onChange={(event) => setText(event.target.value)} enterKeyHint="go" />
         {canListen && (
           <button id="ask-voice" type="button" className={listening ? 'on' : 'secondary'} aria-pressed={listening}
