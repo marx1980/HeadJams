@@ -9,7 +9,7 @@ A PWA built with TypeScript, React and Vite, deployed to GitHub Pages by `.githu
 - `src/model`: the project model (channels with steps, notes and chord events; patterns; arrangement; effects), persistence and versioned migrations (`storage.ts`), music theory and guitar voicing (`music.ts`), and recognition-to-project mapping.
 - `src/audio`: the live engine (`engine.ts`), the look-ahead step scheduler (`scheduler.ts`), the offline WAV renderer (`render.ts`, run in `exportWorker.ts`), and the WAV encoder.
 - `src/library`: the instrument registry and built-in DSP sounds, `SoundSource` (synth or sample), sample storage (IndexedDB) and processing, drum kits, chord suggestion, arrangement styles, and pitch, onset and tempo recognition.
-- `src/ui`: React screens (Beat, Sound, Library, Song), the header tiles, the sound picker, the Sample editor, recognition, MIDI input and the popover.
+- `src/ui`: React screens (Beat, Mix, Library, Song), the header tiles, the sound picker, the Sample editor, recognition, MIDI input and the popover.
 - `src/tutorial`: tutorial and workflow data, plus progress tracking.
 - `src/platform`: the offline service-worker source and the MIDI bridge.
 

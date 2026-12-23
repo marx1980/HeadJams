@@ -20,8 +20,19 @@ const FAMILIES: Record<string, { icon: IconName; className: string }> = {
   Mine: { icon: 'custom', className: 'custom' },
 };
 
-function familyInfo(name: string) {
+function familyInfo(name: string): { icon: IconName; className: string } {
   return FAMILIES[name] ?? { icon: 'sound', className: 'other' };
+}
+
+/** A sound's instrument picture in its family colour. */
+export function SoundIcon({ sound, className = '' }: { sound?: SoundDef; className?: string }) {
+  const family = familyInfo(sound ? soundLibraryGroup(sound) : '');
+  return <Icon name={family.icon} className={`family-icon family-${family.className} ${className}`} />;
+}
+
+/** A track's name with its sound beside it, or under it where the line is short; one name when they are the same. */
+export function TrackTitle({ name, detail }: { name: string; detail?: string }) {
+  return <span className="track-names"><b>{name}</b>{detail && detail !== name && <small>{detail}</small>}</span>;
 }
 
 function orderRecordedFirst(sounds: SoundDef[], key: (sound: SoundDef) => string | undefined): string[] {
@@ -40,7 +51,7 @@ function readIds(key: string): string[] {
 }
 
 export function SoundPicker({
-  sounds, soundId, unavailableSoundIds = new Set(), loadingSoundIds = new Set(), placeholder, onPreview, onSelect,
+  sounds, soundId, unavailableSoundIds = new Set(), loadingSoundIds = new Set(), placeholder, trackName, onPreview, onSelect,
 }: {
   sounds: SoundDef[];
   soundId: string;
@@ -48,6 +59,8 @@ export function SoundPicker({
   loadingSoundIds?: ReadonlySet<string>;
   /** Shown while no sound is chosen yet (empty `soundId`). */
   placeholder?: string;
+  /** Show the button as a track's title: picture, track name, and the sound when its name differs. */
+  trackName?: string;
   onPreview: (sound: SoundDef) => void;
   onSelect: (sound: SoundDef) => void;
 }) {
@@ -171,16 +184,17 @@ export function SoundPicker({
   };
 
   const title = unchosen ? placeholder : selected?.name ?? `Missing sound (${soundId})`;
-  const selectedFamily = selected ? familyInfo(soundLibraryGroup(selected)) : undefined;
 
   return (
     <>
-      <button className={`sound-picker-trigger${selectedUnavailable ? ' missing' : ''}${selectedLoading ? ' loading' : ''}`} aria-haspopup="dialog"
+      <button className={`sound-picker-trigger${trackName === undefined ? '' : ' track-title'}${selectedUnavailable ? ' missing' : ''}${selectedLoading ? ' loading' : ''}`} aria-haspopup="dialog"
         aria-expanded={open} aria-invalid={selectedUnavailable}
-        aria-label={selectedUnavailable ? `${title} is unavailable. Choose a replacement sound.` : unchosen ? 'Choose sound' : `Choose sound, current sound ${title}`}
+        aria-label={`${trackName === undefined ? '' : `${trackName}: `}${selectedUnavailable ? `${title} is unavailable. Choose a replacement sound.` : unchosen ? 'Choose sound' : `Choose sound, current sound ${title}`}`}
         onClick={() => { setGroup(''); setSubgroup(''); setQuery(''); setOpen(true); }}>
-        {selectedUnavailable ? <Icon name="warning" className="inline-icon" /> : selectedFamily ? <Icon name={selectedFamily.icon} className={`family-icon family-${selectedFamily.className}`} /> : null}
-        {selectedUnavailable ? `${title} · Replace` : <>{selectedLoading ? `${title} · Loading` : title} <Icon name="chevron" className="inline-icon" /></>}
+        {selectedUnavailable ? <Icon name="warning" className="inline-icon" /> : selected ? <SoundIcon sound={selected} /> : null}
+        {trackName !== undefined ? (
+          <TrackTitle name={trackName} detail={selectedUnavailable ? 'Replace' : selectedLoading ? 'Loading' : title} />
+        ) : selectedUnavailable ? `${title} · Replace` : <>{selectedLoading ? `${title} · Loading` : title} <Icon name="chevron" className="inline-icon" /></>}
       </button>
       {open && (
         <div className="sound-picker-backdrop" onMouseDown={(event) => {

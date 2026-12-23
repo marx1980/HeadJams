@@ -9,10 +9,13 @@ export type IconName =
   | 'brass' | 'synth' | 'fx' | 'sample' | 'custom' | 'favorite' | 'recent'
   | 'play' | 'stop' | 'audio' | 'piano' | 'grid' | 'duplicate' | 'close' | 'add'
   | 'search' | 'warning' | 'clock' | 'back' | 'record' | 'sparkle' | 'check' | 'step'
-  | 'chevron' | 'transpose-up' | 'bend' | 'forward' | 'headphones';
+  | 'chevron' | 'transpose-up' | 'bend' | 'forward' | 'headphones' | 'undo' | 'redo' | 'more';
 
 const paths: Record<IconName, ReactNode> = {
   headphones: <><path d="M4 15v-3a8 8 0 0 1 16 0v3" /><rect x="3" y="14" width="4" height="6" rx="1.5" /><rect x="17" y="14" width="4" height="6" rx="1.5" /></>,
+  undo: <><path d="M9 14 4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" /></>,
+  redo: <><path d="m15 14 5-5-5-5" /><path d="M20 9H10a6 6 0 0 0 0 12h3" /></>,
+  more: <><circle cx="5" cy="12" r="1.4" fill="currentColor" /><circle cx="12" cy="12" r="1.4" fill="currentColor" /><circle cx="19" cy="12" r="1.4" fill="currentColor" /></>,
   chevron: <path d="m6 9 6 6 6-6" />,
   forward: <path d="m10 5 7 7-7 7m7-7H4" />,
   'transpose-up': <><path d="M12 19V5m-6 6 6-6 6 6" /><path d="M4 21h16" /></>,

@@ -19,7 +19,8 @@ const PROJECT_KEY = 'musicmaker.project.v4';
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
 
   // Download every instrument from Settings › Offline.
-  await page.click('[aria-label="Settings"]');
+  await page.click('[aria-label="More"]');
+  await page.click('#settings-btn');
   await page.click('#offline-download');
   await page.waitForFunction(() => document.querySelector('#offline-download')?.textContent === 'Downloaded', null, { timeout: 120000 });
   const count = await page.textContent('#offline-count');
@@ -44,8 +45,8 @@ const PROJECT_KEY = 'musicmaker.project.v4';
   const failed = [];
   page.on('requestfailed', (request) => failed.push(request.url()));
   await page.reload();
-  await page.waitForSelector('.strip');
-  const strips = await page.locator('.strip').count();
+  await page.waitForSelector('.pane-beat .channel');
+  const strips = await page.locator('.pane-beat .channel').count();
   await page.click('button.play');
   await page.waitForTimeout(2500);
   const toast = await page.locator('.toast').allTextContents();
@@ -53,11 +54,13 @@ const PROJECT_KEY = 'musicmaker.project.v4';
   await page.click('button.play');
 
   // Save, close and reopen offline.
-  await page.fill('[aria-label^="Track name"] >> nth=0', 'Offline piano');
+  await page.click('[aria-label^="More for"] >> nth=0');
+  await page.fill('[aria-label^="Track name"]', 'Offline piano');
   await page.waitForTimeout(500);
   await page.reload();
-  await page.waitForSelector('.strip');
-  const name = await page.inputValue('[aria-label^="Track name"] >> nth=0');
+  await page.waitForSelector('.pane-beat .channel');
+  await page.click('[aria-label^="More for"] >> nth=0');
+  const name = await page.inputValue('[aria-label^="Track name"]');
 
   const result = {
     count, instruments: ids.length, strips, playing, toast, reopenedName: name,

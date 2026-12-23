@@ -21,5 +21,6 @@
 
 /* Pictures take the skin's accent where they would otherwise be plain text colour (a near-white or near-black
    hue leaves no room for shading), and the accent's contrast colour on selected, accent-filled buttons. */
-.tabs .tab-icon.illo, .tab-icon.illo, .icon-btn .illo, .inline-icon.illo { color: var(--accent); }
-.tabs button.on .tab-icon.illo, .tabs button.on .illo, button.on .illo, button[aria-pressed='true'].on .illo { color: var(--accent-contrast); }
+.tab-icon.illo, .icon-btn .illo, .inline-icon.illo { color: var(--accent); }
+button.on .illo, button[aria-pressed='true'].on .illo { color: var(--accent-contrast); }
+.tab-list button.on .tab-icon.illo { color: var(--accent); }

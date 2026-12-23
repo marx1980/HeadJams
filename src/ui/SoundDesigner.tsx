@@ -23,8 +23,7 @@ export function SoundDesigner({ onPreview, onSave }: {
     </label>
   );
   return (
-    <div className="panel designer">
-      <h2>Make a sound</h2>
+    <div className="panel designer" role="group" aria-label="Make a sound">
       <div className="row">
         {Object.entries(PRESETS).map(([n, preset]) => (
           <button key={n} className="secondary" onClick={() => { setP(preset); setName(`My ${n.toLowerCase()}`); }}>{n}</button>
