@@ -806,6 +806,7 @@ select.chip { display: block; background-image: none; text-align: center; text-a
 .section-names button { padding: 0 2px; font-size: .875rem; }
 .song-row { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 8px; align-items: center; font-size: .875rem; }
 .song-row button, .song-row select, .song-row input { box-sizing: border-box; height: 40px; min-height: 0; min-width: 0; padding-top: 0; padding-bottom: 0; }
+.song-row select, .song-row input { font-size: 1rem; }
 .song-row .segments button { padding: 0 4px; font-size: .875rem; }
 .song-patterns { display: flex; flex-wrap: wrap; gap: 8px; }
 .pattern-name { display: grid; grid-template-columns: minmax(0, 1fr) 40px; gap: 8px; }
@@ -835,7 +836,9 @@ select.chip { display: block; background-image: none; text-align: center; text-a
 .sheet .progression-list, .sheet .progression-item { gap: 8px; }
 .sheet-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end; }
 .sheet-controls label, .sheet-into label { min-width: 0; }
-.sheet-controls select, .sheet-into select { box-sizing: border-box; width: 100%; height: 40px; }
+/* 16px: iPhones zoom the page when a smaller field is tapped. */
+.sheet-controls select, .sheet-into select { box-sizing: border-box; width: 100%; height: 40px; padding-left: 10px; font-size: 1rem; }
+@media (max-width: 359px) { .sheet-controls select { padding-left: 8px; font-size: .875rem; } }
 .sheet .check-label { min-height: 40px; }
 .sheet-into { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
 .sheet-into button { height: 40px; }
