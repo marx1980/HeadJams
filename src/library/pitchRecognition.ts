@@ -9,9 +9,17 @@ interface PitchFrame {
   rms: number;
 }
 
-const ANALYSIS_RATE = 11025;
-const FRAME_SIZE = 1024;
+export const ANALYSIS_RATE = 11025;
+export const FRAME_SIZE = 1024;
 const HOP_SIZE = 256;
+/** What a voice reaches when it hums a melody, and when it hums a bass. */
+export const PITCH_RANGE: Record<'melody' | 'bass', { min: number; max: number }> = {
+  melody: { min: 70, max: 1200 },
+  bass: { min: 32, max: 420 },
+};
+/** Quieter than this is silence, less sure than this is not a pitch. */
+export const HEARD_RMS = 0.004;
+export const PITCH_CONFIDENCE = 0.35;
 
 function median(values: number[]): number {
   if (!values.length) return 0;
@@ -19,7 +27,7 @@ function median(values: number[]): number {
   return sorted[Math.floor(sorted.length / 2)];
 }
 
-function detectFramePitch(
+export function detectFramePitch(
   frame: Float32Array,
   sampleRate: number,
   minFrequency: number,
@@ -28,7 +36,7 @@ function detectFramePitch(
   let energy = 0;
   for (const sample of frame) energy += sample * sample;
   const rms = Math.sqrt(energy / frame.length);
-  if (rms < 0.004) return undefined;
+  if (rms < HEARD_RMS) return undefined;
 
   const minLag = Math.max(2, Math.floor(sampleRate / maxFrequency));
   const maxLag = Math.min(Math.floor(sampleRate / minFrequency), Math.floor(frame.length / 2));
@@ -149,9 +157,9 @@ function analyseFrames(
   rawFrames: Array<ReturnType<typeof detectFramePitch> | undefined>,
 ): DetectedNoteEvent[] {
   const peakRms = Math.max(0, ...rawFrames.flatMap((frame) => frame ? [frame.rms] : []));
-  const threshold = Math.max(0.004, peakRms * 0.015);
+  const threshold = Math.max(HEARD_RMS, peakRms * 0.015);
   const frames = rawFrames.map((frame, index): PitchFrame | undefined => {
-    if (!frame || frame.rms < threshold || frame.confidence < 0.35) return undefined;
+    if (!frame || frame.rms < threshold || frame.confidence < PITCH_CONFIDENCE) return undefined;
     const frameStart = index * HOP_SIZE;
     const onsetThreshold = Math.max(0.0001, Math.min(peakRms * 0.08, frame.rms * 0.2));
     let onsetSample = frameStart;
@@ -185,14 +193,13 @@ export function recognizePitch(
   const prepared = prepareAnalysis(samples, sampleRate);
   if (!prepared) return [];
   const { analysis, analysisRate } = prepared;
-  const minFrequency = mode === 'bass' ? 32 : 70;
-  const maxFrequency = mode === 'bass' ? 420 : 1200;
+  const { min, max } = PITCH_RANGE[mode];
   const count = Math.floor((analysis.length - FRAME_SIZE) / HOP_SIZE) + 1;
   const rawFrames: Array<ReturnType<typeof detectFramePitch> | undefined> = [];
   for (let index = 0; index < count; index++) {
     const start = index * HOP_SIZE;
     const frame = analysis.subarray(start, start + FRAME_SIZE);
-    const detected = detectFramePitch(frame, analysisRate, minFrequency, maxFrequency);
+    const detected = detectFramePitch(frame, analysisRate, min, max);
     rawFrames.push(detected);
   }
   return analyseFrames(analysis, analysisRate, mode, rawFrames);
@@ -208,14 +215,13 @@ export async function recognizePitchAsync(
   const prepared = prepareAnalysis(samples, sampleRate);
   if (!prepared) return [];
   const { analysis, analysisRate } = prepared;
-  const minFrequency = mode === 'bass' ? 32 : 70;
-  const maxFrequency = mode === 'bass' ? 420 : 1200;
+  const { min, max } = PITCH_RANGE[mode];
   const count = Math.floor((analysis.length - FRAME_SIZE) / HOP_SIZE) + 1;
   const rawFrames: Array<ReturnType<typeof detectFramePitch> | undefined> = [];
   for (let index = 0; index < count; index++) {
     if (signal?.aborted) throw new DOMException('Recognition cancelled.', 'AbortError');
     const start = index * HOP_SIZE;
-    rawFrames.push(detectFramePitch(analysis.subarray(start, start + FRAME_SIZE), analysisRate, minFrequency, maxFrequency));
+    rawFrames.push(detectFramePitch(analysis.subarray(start, start + FRAME_SIZE), analysisRate, min, max));
     if (index % 32 === 0) {
       onProgress?.(count ? index / count : 1);
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
