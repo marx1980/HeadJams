@@ -1,7 +1,7 @@
 import { Icon } from './Icon';
 
 export type GridLayout = 'stack' | 'row';
-export type BarsShown = 1 | 2 | 'all';
+export type BarsShown = 1 | 2 | 4 | 'all';
 
 /** Beat › Tracks: Stack or Row layout, how many bars are shown at once, and the pager that moves between them. */
 export function GridLayoutControls({ loopBars, layout, onLayout, perPage, onPerPage, pageStart, onPage }: {
@@ -29,9 +29,10 @@ export function GridLayoutControls({ loopBars, layout, onLayout, perPage, onPerP
         {layout === 'stack' && (
           <label className="bars-shown">Bars
             <select id="bars-shown" aria-label="Bars shown" value={perPage >= loopBars ? 'all' : String(perPage)}
-              onChange={(event) => onPerPage(event.target.value === 'all' ? 'all' : (Number(event.target.value) as 1 | 2))}>
+              onChange={(event) => onPerPage(event.target.value === 'all' ? 'all' : (Number(event.target.value) as 1 | 2 | 4))}>
               <option value="1">1</option>
               {loopBars > 2 && <option value="2">2</option>}
+              {loopBars > 4 && <option value="4">4</option>}
               <option value="all">All</option>
             </select>
           </label>

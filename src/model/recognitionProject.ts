@@ -1,5 +1,5 @@
 import {
-  addChannel, LOOP_BARS, MAX_CHANNELS, removeChannel, setLoopBars, totalSteps, updateChannel,
+  addChannel, LOOP_BARS, MAX_CHANNELS, removeChannel, totalSteps, updateChannel,
   type NoteEvent, type Project, type SoundDef,
 } from './project';
 import type {
@@ -10,20 +10,21 @@ import { SCALES, snapPitchToScale } from './music';
 import { alignEvents } from '../audio/alignment';
 import { CLASSIC_SOUND_FOR_CLASS, defaultHearAs, hearAsOf, LANE_FOR_CLASS, soundForClass, trackSoundFor } from './hearAs';
 import { addKitChannel, DRUM_KITS, findDrumKit } from '../library/drumKits';
+import { growLoop } from './bars';
 
 /** Classic sound per beatbox class; also the stable key for a class's track (see eventsByClass). */
 export const SOUND_FOR_CLASS = CLASSIC_SOUND_FOR_CLASS;
 
 const NAME_FOR_CLASS: Record<PercussionClass, string> = {
-  kick: 'Recognized Kick',
-  snare: 'Recognized Snare',
-  'closed-hat': 'Recognized Closed Hat',
-  'open-hat': 'Recognized Open Hat',
-  clap: 'Recognized Clap',
-  tom: 'Recognized Tom',
-  cymbal: 'Recognized Cymbal',
-  bass: 'Recognized Bass Percussion',
-  unknown: 'Recognized Unknown Percussion',
+  kick: 'Kick',
+  snare: 'Snare',
+  'closed-hat': 'Closed hat',
+  'open-hat': 'Open hat',
+  clap: 'Clap',
+  tom: 'Tom',
+  cymbal: 'Cymbal',
+  bass: 'Low drum',
+  unknown: 'Percussion',
 };
 
 export function createRecognitionTake(
@@ -150,8 +151,8 @@ export interface ApplyRecognitionOptions {
 
 const noteKey = (note: { step: number; pitch: number; durationSteps: number }) => `${note.step}:${note.pitch}:${note.durationSteps}`;
 
-/** The project's loop only grows to fit a take; it never shrinks (shrinking deletes content). */
-function growLoopFor(project: Project, take: RecognitionTake, bpm: number): Project {
+/** Bars a take needs, from the start of the loop to its last note or hit. */
+export function takeBars(project: Pick<Project, 'noteLength'>, take: RecognitionTake, bpm = take.tempoBpm): number {
   let neededSteps = 0;
   for (const event of take.quantisedEvents) {
     if ('pitch' in event) {
@@ -165,9 +166,13 @@ function growLoopFor(project: Project, take: RecognitionTake, bpm: number): Proj
       ) + 1);
     }
   }
-  const neededBars = Math.ceil(neededSteps / project.noteLength);
-  const target = LOOP_BARS.find((bars) => bars >= neededBars) ?? LOOP_BARS[LOOP_BARS.length - 1];
-  return target > project.loopBars ? setLoopBars(project, target) : project;
+  return Math.ceil(neededSteps / project.noteLength);
+}
+
+/** The project's loop only grows to fit a take; it never shrinks (shrinking deletes content). */
+function growLoopFor(project: Project, take: RecognitionTake, bpm: number, ownChannelIds: readonly string[] = []): Project {
+  const needed = takeBars(project, take, bpm);
+  return growLoop(project, LOOP_BARS.find((bars) => bars >= needed) ?? LOOP_BARS[LOOP_BARS.length - 1], ownChannelIds);
 }
 
 function generatedNotes(take: RecognitionTake, bpm: number, noteLength: number): NoteEvent[] {
@@ -199,7 +204,7 @@ export function applyRecognitionTake(
   project: Project, take: RecognitionTake, bpm = take.tempoBpm, options: ApplyRecognitionOptions = {},
 ): Project | undefined {
   const previous = project.recognitionTakes.find((candidate) => candidate.id === take.id);
-  let next = growLoopFor(project, take, bpm);
+  let next = growLoopFor(project, take, bpm, previous?.channelIds);
   const isPercussion = take.mode === 'beat';
   const exists = (id: string | undefined) => Boolean(id && next.channels.some((channel) => channel.id === id));
   const applied: AppliedSnapshot = {};
@@ -247,7 +252,8 @@ export function applyRecognitionTake(
       const events: Record<string, number> = {};
       for (const event of group?.events ?? []) {
         if (deletedEvents.has(event.id)) { events[event.id] = -1; continue; }
-        const step = percussionEventToStep(event, bpm, next.noteLength, take.quantisation.strength, take.quantisation.subdivision) % len;
+        const step = percussionEventToStep(event, bpm, next.noteLength, take.quantisation.strength, take.quantisation.subdivision);
+        if (step >= len) continue;
         writes.push({ id: event.id, step, confidence: event.confidence });
         events[event.id] = step;
       }
@@ -287,7 +293,7 @@ export function applyRecognitionTake(
       createdChannelIds.push(channel.id);
     }
   } else {
-    const generated = generatedNotes(take, bpm, next.noteLength);
+    const generated = generatedNotes(take, bpm, next.noteLength).filter((note) => note.step < totalSteps(next));
     const target = !previous && take.targetChannelId && exists(take.targetChannelId) ? take.targetChannelId : undefined;
     const channelId = previous?.channelIds.find((id) => exists(id)) ?? target;
     const needsChannel = !channelId && generated.length && !(previous && previous.channelIds.length) ? 1 : 0;
@@ -322,7 +328,7 @@ export function applyRecognitionTake(
       applied.notes = snapshot;
       createdChannelIds.push(channelId);
     } else if (generated.length && !(previous && previous.channelIds.length)) {
-      next = addChannel(next, take.mode === 'bass' ? 'Recognized Bass' : 'Recognized Melody', options.soundId ?? trackSoundFor(take));
+      next = addChannel(next, take.label ?? (take.mode === 'bass' ? 'Bass' : 'Melody'), options.soundId ?? trackSoundFor(take));
       const channel = next.channels.at(-1)!;
       next = updateChannel(next, channel.id, { notes: generated });
       applied.notes = Object.fromEntries(generated.map((note) => [note.id, noteKey(note)]));
@@ -348,7 +354,7 @@ export function applyRecognitionTake(
         sampleVersion: 'original',
         assetSource: 'user-sample',
         assetAttribution: 'User-provided audio',
-        assetLicense: 'Not verified by MusicMaker',
+        assetLicense: 'Not verified by HeadJams',
       };
       next = { ...next, customSounds: [...next.customSounds, sound] };
     }
@@ -471,7 +477,8 @@ function applyBeatToLanes(
     const events: Record<string, number> = {};
     for (const event of group?.events ?? []) {
       if (deletedEvents.has(event.id)) { events[event.id] = -1; continue; }
-      const step = percussionEventToStep(event, bpm, next.noteLength, take.quantisation.strength, take.quantisation.subdivision) % len;
+      const step = percussionEventToStep(event, bpm, next.noteLength, take.quantisation.strength, take.quantisation.subdivision);
+      if (step >= len) continue;
       writes.push({ id: event.id, step, confidence: event.confidence });
       events[event.id] = step;
     }

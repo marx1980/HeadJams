@@ -46,10 +46,11 @@ describe('bars', () => {
     expect(doubled.loopBars).toBe(4);
     expect(doubled.channels[0].notes.map((note) => note.step)).toEqual([0, 10, 16, 26]);
     expect(doubled.channels[0].playOriginal).toBe(true);
-    expect(doubleLoop(doubled)).toBe(doubled);
+    const longest = setLoopBars(doubled, 32);
+    expect(doubleLoop(longest)).toBe(longest);
   });
 
-  it('duplicates a bar into the next free slot of a 1, 2 or 4 bar loop', () => {
+  it('duplicates a bar into the next free slot of the loop, which grows when it is full', () => {
     const p = twoBars();
     const dup = duplicateBar(p, 0);
     expect(dup.loopBars).toBe(4);
@@ -57,7 +58,9 @@ describe('bars', () => {
     expect(canDuplicateBar(dup, 0)).toBe(true);
     const full = duplicateBar(dup, 2);
     expect(barFamilies(full)).toEqual(['A', 'A', 'B', 'B']);
-    expect(canDuplicateBar(full, 0)).toBe(false);
+    expect(duplicateBar(full, 0).loopBars).toBe(8);
+    const longest = rearrangeBars(p, Array(32).fill(0));
+    expect(canDuplicateBar(longest, 0)).toBe(false);
   });
 
   it('names follow their bars and are kept per pattern', () => {
