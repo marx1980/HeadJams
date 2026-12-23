@@ -1,3 +1,4 @@
+import { bandOf, bandTracksShort, bandVersions, chordsBesideBand } from './band';
 import { addKitChannel, findDrumKit } from './drumKits';
 import { harmonyFor, HARMONY_PRESETS } from './phrases';
 import { detectKey, suggestProgressions } from './progressions';
@@ -12,7 +13,7 @@ import { addPattern, MAX_CHANNELS, setBpm, totalSteps, updateChannel, type Chann
  * project, and answered with alternatives to hear and keep (or a short reason it cannot be done).
  */
 
-export type CommandId = 'simpler' | 'harmony' | 'bass' | 'drums' | 'softer' | 'louder' | 'bigger-chorus' | 'ending' | 'faster' | 'slower';
+export type CommandId = 'band' | 'simpler' | 'harmony' | 'bass' | 'drums' | 'softer' | 'louder' | 'bigger-chorus' | 'ending' | 'faster' | 'slower';
 
 export interface Command {
   id: CommandId;
@@ -26,6 +27,7 @@ export type Target = 'guitar' | 'piano' | 'drums' | 'bass' | 'strings' | 'melody
 
 /** Quick buttons, in the order shown. */
 export const COMMAND_CHIPS: ReadonlyArray<{ text: string; label: string }> = [
+  { text: 'add a band', label: 'Band' },
   { text: 'make it simpler', label: 'Simpler' },
   { text: 'three harmonies', label: 'Harmony' },
   { text: 'add a bass', label: 'Bass' },
@@ -36,6 +38,7 @@ export const COMMAND_CHIPS: ReadonlyArray<{ text: string; label: string }> = [
 ];
 
 const RULES: ReadonlyArray<{ id: CommandId; words: RegExp }> = [
+  { id: 'band', words: /\b(band|backing|bend\w*|pratnj\w*)\b/ },
   { id: 'simpler', words: /\b(simpl\w*|easier|fewer notes|jednostavn\w*|lakš\w*)/ },
   { id: 'harmony', words: /\b(harmon\w*|second voice|drugi glas|harmonij\w*)/ },
   { id: 'bass', words: /\b(bass\w*|bas|basa|basom)\b/ },
@@ -198,6 +201,13 @@ export function runCommand(p: Project, command: Command): CommandResult {
             harmonyFor(notes, key, preset.id, totalSteps(p))),
         })).filter((option) => option.project !== p),
       };
+    }
+    case 'band': {
+      const { style, parts } = bandOf(p);
+      if (!melody && !chordsBesideBand(p).length) return { label: 'Band', message: 'No melody' };
+      if (!parts.length) return { label: 'Band', message: 'Already has a band' };
+      if (bandTracksShort(p, parts)) return { label: 'Band', message: 'No room for a band' };
+      return { label: 'Band', options: bandVersions(p, { style, parts, sourceId: melody?.id ?? p.channels[0]!.id, notes, key }) };
     }
     case 'bass': {
       if (!melody) return { label: 'Bass', message: 'No melody' };

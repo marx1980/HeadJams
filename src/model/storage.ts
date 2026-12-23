@@ -71,7 +71,7 @@ function normalizeGeneratedMetadata(value: unknown): Channel['generatedMetadata'
   if (!value || typeof value !== 'object') return undefined;
   const metadata = value as Partial<NonNullable<Channel['generatedMetadata']>>;
   if (metadata.generatedBy !== 'arrangement-assistant'
-    || (metadata.kind !== 'chord-suggestions' && metadata.kind !== 'bass-generation'
+    || (metadata.kind !== 'chord-suggestions' && metadata.kind !== 'bass-generation' && metadata.kind !== 'drum-generation'
       && metadata.kind !== 'harmony-generation' && metadata.kind !== 'accompaniment-generation'
       && metadata.kind !== 'phrase-variation')
     || typeof metadata.sourceChannelId !== 'string' || !metadata.sourceChannelId
@@ -81,6 +81,7 @@ function normalizeGeneratedMetadata(value: unknown): Channel['generatedMetadata'
     kind: metadata.kind,
     sourceChannelId: metadata.sourceChannelId,
     confidence: Math.max(0, Math.min(1, metadata.confidence!)),
+    ...(typeof metadata.band === 'string' && /^[a-z-]{1,24}$/.test(metadata.band) ? { band: metadata.band } : {}),
   };
 }
 

@@ -87,9 +87,11 @@ export interface Channel {
 
 export interface GeneratedTrackMetadata {
   generatedBy: 'arrangement-assistant';
-  kind: 'chord-suggestions' | 'bass-generation' | 'harmony-generation' | 'accompaniment-generation' | 'phrase-variation';
+  kind: 'chord-suggestions' | 'bass-generation' | 'drum-generation' | 'harmony-generation' | 'accompaniment-generation' | 'phrase-variation';
   sourceChannelId: string;
   confidence: number;
+  /** The backing band's style, on the tracks the band plays. */
+  band?: string;
 }
 
 export interface NoteEvent {

@@ -86,7 +86,7 @@ function Timeline({ project, parts, playStep, selectedId, onPlayFrom, onSelect }
 }
 
 /**
- * Song tab: the song on top, six parts to add to it, its tempo and fades, and requests in plain words.
+ * Song tab: the song on top, a band or a single part to add to it, its tempo and fades, and requests in plain words.
  * Every part opens as a short sheet with choices to hear and keep.
  */
 export function SongScreen({
@@ -137,7 +137,7 @@ export function SongScreen({
     if (change.id) setSelectedId(change.id);
     onChange(change.project);
   };
-  const chosen = PARTS.find((part) => part.id === sheet);
+  const chosen = sheet === 'band' ? { id: sheet, label: 'Band' } as const : PARTS.find((part) => part.id === sheet);
   const tool = (label: string, icon: IconName, turn: string, disabled: boolean, onClick: () => void) => (
     <button className="secondary" disabled={disabled} onClick={onClick}><Icon name={icon} className={`inline-icon ${turn}`} /><span>{label}</span></button>
   );
@@ -216,8 +216,10 @@ export function SongScreen({
       ) : (
         <>
           <div className="song-add" role="group" aria-label="Add">
-            <h3>Add</h3>
             <div className="instrument-tiles">
+              <h3>Add</h3>
+              <button id="add-band" className="instrument-tile band-tile" aria-haspopup="dialog" onClick={() => onSheet('band')}>
+                {PARTS.slice(0, 3).map((part) => <Icon key={part.id} name={part.icon} className={`family-icon family-${part.family}`} />)}<span>Band</span></button>
               {PARTS.map((part) => (
                 <button key={part.id} id={`add-${part.id}`} className="instrument-tile" aria-haspopup="dialog" onClick={() => onSheet(part.id)}>
                   <Icon name={part.icon} className={`family-icon${part.family ? ` family-${part.family}` : ''}`} /><span>{part.label}</span></button>

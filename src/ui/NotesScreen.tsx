@@ -272,7 +272,11 @@ export function NotesScreen({
     opened.current = true;
     if (!roll || !shown.length) return;
     const top = highPitch - roll.scrollTop / ROW;
-    if (first || !here.some((pitch) => pitch < top && pitch > top - roll.clientHeight / ROW)) show((Math.min(...shown) + Math.max(...shown)) / 2, true);
+    if (first || !here.some((pitch) => pitch < top && pitch > top - roll.clientHeight / ROW)) {
+      // Notes further apart than the screen is high: open on most of them, not on the gap between.
+      const [low, high] = [Math.min(...shown), Math.max(...shown)];
+      show((high - low + 1) * ROW > roll.clientHeight ? [...shown].sort((a, b) => a - b)[shown.length >> 1]! : (low + high) / 2, true);
+    }
   }, [channelId, firstStep]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (selected && !dragRef.current) show(selected.pitch); }, [selected?.pitch]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { written?.forEach((pitch) => show(pitch)); }, [written]); // eslint-disable-line react-hooks/exhaustive-deps
