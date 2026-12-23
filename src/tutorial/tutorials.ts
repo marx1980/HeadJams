@@ -339,6 +339,7 @@ export const TUTORIALS: Tutorial[] = [
     steps: [
       info('Pick a sample rate (44.1, 48 or 96 kHz), 16- or 24-bit, and optional normalization.', { menu: 'file', target: '[aria-label="WAV sample rate"], [aria-label="WAV bit depth"]' }),
       { menu: 'file', text: 'Tap Export WAV.', target: '#export-btn', done: (s) => s.events.has('export') },
+      info('Export tracks gives a WAV per track. Export MIDI gives the notes, for another music program.', { menu: 'file', target: '#export-midi' }),
     ],
   },
   {

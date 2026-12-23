@@ -14,6 +14,9 @@ import {
 import { allSounds, findSound, STARTER_SOUNDS } from '../library/sounds';
 import { addKitChannel, applyDrumKit, DRUM_KITS_RECORDED_FIRST, findDrumKit, setKitChannelKit } from '../library/drumKits';
 import { getSample, saveSample, type SampleData } from '../library/sampleStorage';
+import { encodeMidi, midiSong } from '../library/midiFile';
+import { zipParts } from '../library/zip';
+import { heardTracks, trackAlone, trackFileName } from '../model/stems';
 import { Engine } from '../audio/engine';
 import { startCapture, type CaptureResult } from '../audio/capture';
 import { CaptureSheet } from './CaptureSheet';
@@ -194,6 +197,7 @@ export function App() {
   const [exportBitDepth, setExportBitDepth] = useState<16 | 24>(() => loadExportDefaults().bitDepth);
   const [normalizeExport, setNormalizeExport] = useState(() => loadExportDefaults().normalize);
   const [exporting, setExporting] = useState(false);
+  const [tracksProgress, setTracksProgress] = useState('');
   const recognitionPlaybackRef = useRef(false);
   const recognitionPlaybackTimerRef = useRef<number | undefined>(undefined);
   const midiRecordingRef = useRef(false);
@@ -599,6 +603,34 @@ export function App() {
     }
   };
 
+  /** Every track as its own WAV in one ZIP; together they are the mix, so none is normalised. */
+  const exportTracks = async () => {
+    const tracks = heardTracks(project);
+    if (tracksProgress || exporting) return;
+    if (!tracks.length) { flash('No tracks to export'); return; }
+    try {
+      const files: { name: string; data: Uint8Array }[] = [];
+      for (const [index, track] of tracks.entries()) {
+        setTracksProgress(`Track ${index + 1}/${tracks.length}`);
+        const wav = await renderWav(trackAlone(project, track.id), { sampleRate: exportSampleRate, bitDepth: exportBitDepth, normalize: false });
+        files.push({ name: trackFileName(index, track.name), data: new Uint8Array(wav) });
+      }
+      download(new Blob(zipParts(files) as BlobPart[], { type: 'application/zip' }), `${fileBase()}_tracks.zip`);
+      flash('Tracks exported ✓');
+    } catch {
+      flash('Track export failed');
+    } finally {
+      setTracksProgress('');
+    }
+  };
+
+  const exportMidi = () => {
+    const song = midiSong(project);
+    if (!song.tracks.length) { flash('No tracks to export'); return; }
+    download(new Blob([encodeMidi(song) as BlobPart], { type: 'audio/midi' }), `${fileBase()}.mid`);
+    flash('MIDI exported ✓');
+  };
+
   const exportVideo = async () => {
     if (videoProgress) return;
     setVideoProgress('0 s');
@@ -891,7 +923,11 @@ export function App() {
                   <input type="checkbox" checked={normalizeExport} onChange={(event) => setNormalizeExport(event.target.checked)} />
                   Normalize to −1 dBFS
                 </label>
-                <button id="export-btn" disabled={exporting} onClick={() => void exportWav()}>{exporting ? 'Preparing WAV…' : 'Export WAV'}</button>
+                <button id="export-btn" disabled={exporting || Boolean(tracksProgress)} onClick={() => void exportWav()}>{exporting ? 'Preparing WAV…' : 'Export WAV'}</button>
+                <div className="row save-row">
+                  <button id="export-tracks" className="secondary" disabled={exporting || Boolean(tracksProgress)} onClick={() => void exportTracks()}>{tracksProgress || 'Export tracks'}</button>
+                  <button id="export-midi" className="secondary" onClick={exportMidi}>Export MIDI</button>
+                </div>
                 {videoSupported() && (
                   <div className="video-export">
                     <label>Video
