@@ -159,7 +159,8 @@ export const TUTORIALS: Tutorial[] = [
     summary: 'Hum, sing, whistle or beatbox and get it on the grid.', features: ['capture'], doneMessage: 'Your idea is on the grid. Edit it like any other notes.',
     requires: ['microphone'],
     steps: [
-      { text: 'Tap the red Capture button, then Record, and hum a short tune. Tap Stop when you are done.', target: '#capture-btn', fallback: 'Capture needs a microphone and permission.', done: (s) => s.events.has('capture') },
+      { text: 'Tap the red Capture button, then Record, and hum a short tune. Tap Stop when you are done.', target: '#capture-btn', fallback: 'Capture needs a microphone and permission.', done: (s) => s.events.has('capture-recorded') || s.events.has('capture') },
+      { text: 'Tap an instrument to hear your tune on it, then Add.', target: '.instrument-tiles', fallback: 'Record a tune in Capture first.', done: (s) => s.events.has('capture') },
     ],
   },
   {

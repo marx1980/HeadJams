@@ -147,6 +147,8 @@ export interface ApplyRecognitionOptions {
   discardEdits?: boolean;
   /** Sound for a new melody or bass track (chosen by the user); without it the take's default is used. */
   soundId?: string;
+  /** Kit for a new beat track (chosen by the user); without it the take's default is used. */
+  kitId?: string;
 }
 
 const noteKey = (note: { step: number; pitch: number; durationSteps: number }) => `${note.step}:${note.pitch}:${note.durationSteps}`;
@@ -445,7 +447,7 @@ function applyBeatToLanes(
   if (!channelId) {
     if (!groups.size) return { project: next, applied: {}, channelIds: [] };
     if (next.channels.length >= MAX_CHANNELS) return undefined;
-    const kit = findDrumKit(kitForTake(take)) ?? DRUM_KITS[0];
+    const kit = findDrumKit(options.kitId ?? kitForTake(take)) ?? DRUM_KITS[0];
     next = addKitChannel(next, kit);
     channelId = next.channels.at(-1)!.id;
   }

@@ -38,7 +38,8 @@ function useDismiss(ref: React.RefObject<HTMLElement | null>, onClose: () => voi
       const t = e.target as Element | null;
       if (!keepOpen && t && !ref.current?.contains(t) && !t.closest?.('.bar, .capture-btn, [role="dialog"]')) onClose();
     };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    // Escape closes a dialog opened from here first.
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('[aria-modal="true"]')) onClose(); };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('touchstart', onDown);
     document.addEventListener('keydown', onKey);
@@ -51,11 +52,15 @@ function useDismiss(ref: React.RefObject<HTMLElement | null>, onClose: () => voi
 }
 
 /** Tile for File, Settings, Help and Capture: covers the screen on phones, floats beside the work on wide screens. */
-export function HeaderTile({ onClose, className = '', children, label, keepOpen }: {
+export function HeaderTile({ onClose, className = '', children, label, title = label, detail, keepOpen }: {
   onClose: () => void;
   className?: string;
   children: ReactNode;
   label: string;
+  /** Heading, when it is not the label. */
+  title?: string;
+  /** Beside the heading. */
+  detail?: ReactNode;
   /** Only its close button and Escape close it, so a stray tap can't lose work in it. */
   keepOpen?: boolean;
 }) {
@@ -63,7 +68,7 @@ export function HeaderTile({ onClose, className = '', children, label, keepOpen 
   useDismiss(ref, onClose, keepOpen);
   return (
     <div ref={ref} role="group" aria-label={label} className={`panel header-tile ${className}`}>
-      <div className="tutorial-heading"><h2>{label}</h2>
+      <div className="tutorial-heading"><h2>{title}</h2>{detail}
         <button className="secondary icon-btn" aria-label={`Close ${label}`} onClick={onClose}><Icon name="close" /></button></div>
       {children}
     </div>
