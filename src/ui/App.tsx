@@ -59,6 +59,8 @@ import { AppearanceSettings } from './AppearanceSettings';
 import { loadTheme, saveTheme, type ThemeId } from './themes';
 import { recordedMidiEvent, type MidiMessage, type RecordedMidiNote } from '../platform/midi';
 import { clearAllSamples } from '../library/sampleStorage';
+import { keepStorage } from '../platform/persist';
+import { decodeProjectFile, encodeProjectFile, placeSamples, PROJECT_FILE_EXTENSION, projectSampleIds } from '../model/projectFile';
 import { clearAppData, loadPreferences, savePreferences, MIDI_INPUT_KEY, type VoiceLanguage } from './preferences';
 import { HeaderTile } from './Popover';
 import { loadExportDefaults, saveExportDefaults } from './exportDefaults';
@@ -248,9 +250,51 @@ export function App() {
       setSavedJson(projectJson(target));
       refreshProjects();
       emit('save');
+      keepStorage();
       flash(`${target.name.trim() || 'Untitled'} saved ✓`);
     } catch {
       flash('Could not save · storage full?');
+    }
+  };
+  /** Show an opened project; the user's own recorded sounds stay available in every project. */
+  const showOpened = (project: Project) => {
+    engine.stop();
+    auditionRef.current = undefined;
+    const own = projectRef.current.customSounds.filter((sound) => sound.assetSource === 'user-sample'
+      && !project.customSounds.some((item) => item.id === sound.id));
+    const opened = own.length ? { ...project, customSounds: [...project.customSounds, ...own] } : project;
+    setProject(opened);
+    closeMenu();
+    flash(`${project.name} opened`);
+    return opened;
+  };
+  const saveToFile = async () => {
+    const ids = projectSampleIds(project);
+    const samples = (await Promise.all(ids.map((id) => sampleDataRef.current.get(id) ?? getSample(id).catch(() => undefined))))
+      .filter((sample) => sample !== undefined);
+    const file = encodeProjectFile(project, samples);
+    download(file, `${fileBase()}.${PROJECT_FILE_EXTENSION}`);
+    emit('save-file');
+    const missing = ids.length - samples.length;
+    flash(missing ? `Project file saved · ${missing} recording${missing > 1 ? 's' : ''} missing` : `Project file saved · ${(file.size / 1e6).toFixed(1)} MB`);
+  };
+  const openFile = async (file: File) => {
+    if (!confirmLeave()) return;
+    const decoded = await decodeProjectFile(await file.arrayBuffer());
+    if (!decoded) { flash('Not a readable HeadJams file'); return; }
+    try {
+      const { project: opened, samples } = await placeSamples(decoded, getSample);
+      for (const sample of samples) await saveSample(sample);
+      const loaded = new Map(sampleDataRef.current);
+      for (const sample of samples) loaded.set(sample.id, sample);
+      sampleDataRef.current = loaded;
+      setSampleData(loaded);
+      setProjectId(undefined);
+      setSavedJson(undefined);
+      showOpened(opened);
+      keepStorage();
+    } catch {
+      flash('Could not open · storage full?');
     }
   };
   const openSaved = async (id: string) => {
@@ -258,16 +302,9 @@ export function App() {
     if (!confirmLeave()) return;
     const saved = await openNamedProject(browserProjectLibrary, id).catch(() => undefined);
     if (!saved) { flash('Could not open project'); refreshProjects(); return; }
-    engine.stop();
-    auditionRef.current = undefined;
-    const own = projectRef.current.customSounds.filter((sound) => sound.assetSource === 'user-sample'
-      && !saved.project.customSounds.some((item) => item.id === sound.id));
-    const opened = own.length ? { ...saved.project, customSounds: [...saved.project.customSounds, ...own] } : saved.project;
-    setProject(opened);
+    const opened = showOpened(saved.project);
     setProjectId(id);
-    setSavedJson(own.length ? projectJson(opened) : saved.json);
-    closeMenu();
-    flash(`${saved.project.name} opened`);
+    setSavedJson(opened === saved.project ? saved.json : projectJson(opened));
   };
   const newProject = () => {
     if (!confirmLeave()) return;
@@ -307,6 +344,7 @@ export function App() {
     return () => window.removeEventListener('hashchange', read);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const projectFileRef = useRef<HTMLInputElement>(null);
   const historyRef = useRef<UndoHistory<Project> | undefined>(undefined);
   historyRef.current ??= new UndoHistory(project);
   const history = historyRef.current;
@@ -350,19 +388,17 @@ export function App() {
     }
   }, [project.channels, midiTargetChannelId]);
   useEffect(() => {
+    // Load the project's saved recordings, also after another project is opened; new ones are added when they are saved.
     let active = true;
-    void Promise.all(project.customSounds.flatMap((sound) => sound.sampleId ? [getSample(sound.sampleId).catch(() => undefined)] : []))
-      .then((samples) => {
-        if (!active) return;
-        const loaded = new Map<string, SampleData>();
-        samples.forEach((sample) => { if (sample) loaded.set(sample.id, sample); });
-        setSampleData(loaded);
-        setSamplesLoaded(true);
-      });
+    const missing = project.customSounds.flatMap((sound) => sound.sampleId && !sampleDataRef.current.has(sound.sampleId) ? [sound.sampleId] : []);
+    void Promise.all(missing.map((id) => getSample(id).catch(() => undefined))).then((samples) => {
+      if (!active) return;
+      const found = samples.filter((sample) => sample !== undefined);
+      if (found.length) setSampleData((current) => new Map([...found.map((sample) => [sample.id, sample] as const), ...current]));
+      setSamplesLoaded(true);
+    });
     return () => { active = false; };
-    // Load persisted samples once; newly created samples are added in onSaveSample.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [project.customSounds]);
   useEffect(() => {
     if (!localStorage.getItem(SEEN_KEY)) startTutorial(TUTORIALS[0]);
     return () => engine.stop();
@@ -647,6 +683,7 @@ export function App() {
     };
     // Keep the recording before analysis, so a failed analysis never loses the idea.
     await saveSample(sample);
+    keepStorage();
     const samples = new Map(sampleDataRef.current);
     samples.set(sample.id, sample);
     sampleDataRef.current = samples;
@@ -775,6 +812,15 @@ export function App() {
                   </ul>
                 )}
                 <button id="new-project" className="secondary" onClick={newProject}><Icon name="add" className="inline-icon" /> New project</button>
+                <div className="row save-row">
+                  <button id="save-file" className="secondary" onClick={() => void saveToFile()}>Save to file</button>
+                  <button id="open-file" className="secondary" onClick={() => projectFileRef.current?.click()}>Open file</button>
+                </div>
+                <input ref={projectFileRef} id="project-file" type="file" aria-label="Project file" hidden onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) void openFile(file);
+                }} />
                 <h3>Share</h3>
                 <button id="share-link" className="secondary" onClick={() => {
                   void songLink(project, window.location.origin + import.meta.env.BASE_URL).then(async (url) => {
@@ -1188,6 +1234,7 @@ export function App() {
         }}
         onSaveSample={async (name, tags, sample) => {
           await saveSample(sample);
+          keepStorage();
           const updated = new Map(sampleDataRef.current);
           updated.set(sample.id, sample);
           sampleDataRef.current = updated;

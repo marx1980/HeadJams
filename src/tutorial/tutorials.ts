@@ -145,9 +145,10 @@ export const TUTORIALS: Tutorial[] = [
   },
   {
     id: 'save-export', title: '5. Save and export', tab: 'global', group: 'Export', level: 'beginner', estMinutes: 1,
-    summary: 'Save your project and download it as a WAV file.', features: ['save-export'], doneMessage: 'Saved and exported!',
+    summary: 'Save your project, back it up as a file and download it as WAV.', features: ['save-export'], doneMessage: 'Saved and exported!',
     steps: [
       { text: 'Your work saves automatically. Name the project and tap Save to keep it in your list.', menu: 'file', target: '#save-btn', done: (s) => s.events.has('save') },
+      { menu: 'file', text: 'Tap Save to file for a backup with your recordings. Open file brings it back on any device.', target: '#save-file', done: (s) => s.events.has('save-file') },
       { menu: 'file', text: 'Tap Export WAV to download your loop as an audio file.', target: '#export-btn', done: (s) => s.events.has('export') },
     ],
   },
