@@ -1,4 +1,5 @@
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { BAND_PARTS, BAND_STYLES, BAND_VERSIONS, bandOf, bandTracksShort, bandVersions, chordsBesideBand } from '../library/band';
 import { ARRANGEMENT_STYLES, generateChordAccompaniment } from '../library/arrangementStyles';
 import { suggestChordsFromNotes, type ChordChoice, type ChordSuggestion } from '../library/chordSuggestion';
 import { previewOf, runCommand, type CommandId } from '../library/commands';
@@ -16,7 +17,7 @@ import { Icon } from './Icon';
 import { SuggestionSet, type Audition, type Suggestion } from './SuggestionSet';
 
 /** Song › Add: each part offers its choices to hear with the music and keep. */
-export type SongPartId = 'chords' | 'bass' | 'drums' | 'harmony' | 'phrase' | 'ending';
+export type SongPartId = 'band' | 'chords' | 'bass' | 'drums' | 'harmony' | 'phrase' | 'ending';
 
 const HARMONY_SOUNDS: ReadonlyArray<{ id: string; label: string }> = [
   { id: 'strings', label: 'Strings' },
@@ -42,6 +43,7 @@ export interface SongChoices {
   byBar: boolean;
   withChords: boolean;
   harmonySound: string;
+  bandStyle?: string;
   /** Chords changed bar by bar, for the suggestions they were made on. */
   picks?: { on: readonly ChordSuggestion[]; chords: Record<number, ChordChoice> };
 }
@@ -85,7 +87,54 @@ function useMelody(project: Project, choices: SongChoices) {
   return { sources, source, take, notes, autoKey, key, suggested, byBar, picked: Boolean(picks) };
 }
 
-/** One of the six parts, inside its sheet. */
+/** Drums, bass and chords together: a style, who plays, and three versions to hear with the loop. */
+function BandSheet({ project, melody, choices, onChoices, onKeep, onAudition, playing }: {
+  project: Project;
+  melody: ReturnType<typeof useMelody>;
+  choices: SongChoices;
+  onChoices: (choices: SongChoices) => void;
+  onKeep: (next: Project) => void;
+  onAudition: Audition;
+  playing: boolean;
+}) {
+  const { source, notes, key } = melody;
+  const band = useMemo(() => bandOf(project), [project]);
+  const [parts, setParts] = useState(band.parts);
+  const style = choices.bandStyle ?? band.style ?? BAND_STYLES[0]!.id;
+  const short = bandTracksShort(project, parts);
+  const versions = useMemo(() => bandVersions(project, {
+    style, parts, sourceId: source?.id ?? project.channels[0]!.id, notes, key,
+  }), [project, style, parts, source?.id, notes, key.root, key.scaleId]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <>
+      <div className="segments band-styles" role="group" aria-label="Style">
+        {BAND_STYLES.map((item) => (
+          <button key={item.id} className={item.id === style ? 'on' : 'secondary'} aria-pressed={item.id === style}
+            onClick={() => { onAudition(undefined); onChoices({ ...choices, bandStyle: item.id }); }}>{item.label}</button>
+        ))}
+      </div>
+      <div className="band-parts" role="group" aria-label="Plays">
+        {BAND_PARTS.map(({ id, label }) => (
+          <label key={id} className="check-label"><input type="checkbox" checked={parts.includes(id)} onChange={(event) => {
+            onAudition(undefined);
+            setParts(BAND_PARTS.map((item) => item.id).filter((item) => (item === id ? event.target.checked : parts.includes(item))));
+          }} /> {label}</label>
+        ))}
+      </div>
+      <SuggestionSet label="Band" playing={playing} onAudition={onAudition} keepLabel="Add" items={BAND_VERSIONS.map(({ id, label }) => {
+        const version = versions.find((item) => item.id === id);
+        return {
+          id, label, disabled: !version, ...(version?.chords.length ? { detail: chordLine(version.chords) } : {}),
+          preview: () => version && { ...version.project, arrangement: [] },
+          keep: () => { if (version) onKeep(version.project); },
+        };
+      })} />
+      {short > 0 && <p className="sheet-message" role="status">{short === 1 ? 'No room for another track' : `No room for ${short} more tracks`}</p>}
+    </>
+  );
+}
+
+/** One of the parts, inside its sheet. */
 export function SongPartSheet({ part, project, choices, onChoices, onKeep, onChange, onAudition, playing, onCapture }: {
   part: SongPartId;
   project: Project;
@@ -136,6 +185,9 @@ export function SongPartSheet({ part, project, choices, onChoices, onKeep, onCha
 
   if (part === 'drums') return command('drums', 'Drums');
   if (part === 'ending') return command('ending', 'Endings');
+  if (part === 'band' && (notes.length || chordsBesideBand(project).length)) {
+    return <BandSheet project={project} melody={melody} choices={choices} onChoices={onChoices} onKeep={onKeep} onAudition={onAudition} playing={playing} />;
+  }
   if (!source || !notes.length) {
     return (
       <div className="sheet-empty">

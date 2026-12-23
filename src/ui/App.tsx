@@ -15,6 +15,7 @@ import { allSounds, findSound, STARTER_SOUNDS } from '../library/sounds';
 import { addKitChannel, applyDrumKit, DRUM_KITS_RECORDED_FIRST, findDrumKit, setKitChannelKit } from '../library/drumKits';
 import { getSample, saveSample, type SampleData } from '../library/sampleStorage';
 import { encodeMidi, midiSong } from '../library/midiFile';
+import { bandOf } from '../library/band';
 import { zipParts } from '../library/zip';
 import { heardTracks, trackAlone, trackFileName } from '../model/stems';
 import { Engine } from '../audio/engine';
@@ -187,6 +188,7 @@ export function App() {
   const [stepChannels, setStepChannels] = useState<ReadonlySet<string>>(new Set());
   const [message, setMessage] = useState('');
   const [toastUndo, setToastUndo] = useState(false);
+  const [toastBand, setToastBand] = useState(false);
   const toastTimerRef = useRef<number | undefined>(undefined);
   const [sampleData, setSampleData] = useState<Map<string, SampleData>>(() => new Map());
   const [samplesLoaded, setSamplesLoaded] = useState(false);
@@ -748,13 +750,17 @@ export function App() {
     setProject(placed);
     emit('capture');
     closeMenu();
-    flash(takeBars(saved, take) > MAX_BARS ? `${label} added · first ${MAX_BARS} bars` : `${label} added`, true);
+    // A new tune can have a band under it next, unless there is one.
+    const band = bandOf(placed);
+    const tune = placed.channels.length > saved.channels.length && Boolean(placed.channels.at(-1)?.notes.length);
+    flash(takeBars(saved, take) > MAX_BARS ? `${label} added · first ${MAX_BARS} bars` : `${label} added`, true, tune && !band.style && band.parts.length > 0);
   };
-  const flash = (m: string, undoable = false) => {
+  const flash = (m: string, undoable = false, band = false) => {
     window.clearTimeout(toastTimerRef.current);
     setMessage(m);
     setToastUndo(undoable);
-    toastTimerRef.current = window.setTimeout(() => { setMessage(''); setToastUndo(false); }, undoable ? 5000 : 2500);
+    setToastBand(band);
+    toastTimerRef.current = window.setTimeout(() => setMessage(''), band ? 8000 : undoable ? 5000 : 2500);
   };
   const preview = (d: SoundDef | undefined, vol?: number) => { if (d) { void engine.preview(d, vol); emit('preview'); } };
 
@@ -1077,7 +1083,9 @@ export function App() {
           onResetProgress={() => { const empty = new Set<string>(); setDoneTutorials(empty); saveDone(empty); }}
           onClose={closeMenu} />
       )}
-      {message && <div className="toast" role="status">{message}{toastUndo && <button className="toast-undo" onClick={() => { undo(); setMessage(''); setToastUndo(false); }}>Undo</button>}</div>}
+      {message && <div className="toast" role="status">{message}
+        {toastBand && <button onClick={() => { setMessage(''); setSongEditing(false); setSongSheet('band'); setView('song'); }}>Band</button>}
+        {toastUndo && <button onClick={() => { undo(); setMessage(''); }}>Undo</button>}</div>}
 
 
       <nav className={`tabs${covered}`} aria-label="Screens" {...behind}>

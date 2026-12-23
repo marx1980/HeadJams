@@ -87,6 +87,34 @@ describe('Song screen', () => {
     expect(names()).toEqual(['Melody']);
   });
 
+  it('puts a band under the melody in one go, and swaps it for another style', async () => {
+    const before = project;
+    await click(find('#add-band'));
+    expect([...container.querySelectorAll('.band-styles button')].map((item) => item.textContent)).toEqual(['Pop', 'Rock', 'Acoustic', 'Hip-hop', 'Electronic', 'Ballad']);
+    expect([...container.querySelectorAll<HTMLInputElement>('.band-parts input')].map((input) => input.checked)).toEqual([true, true, true]);
+    await click(button('Play Simple'));
+    expect(audition!.preview!.channels.map((channel) => channel.name)).toEqual(['Melody', 'Pop drums', 'Pop bass', 'Pop chords']);
+    expect(project).toBe(before);
+    // Another style stops what plays.
+    await click(button('Rock'));
+    expect(audition!.preview).toBeUndefined();
+    await click(button('Add Full'));
+    expect(names()).toEqual(['Melody', 'Rock drums', 'Rock bass', 'Rock chords']);
+    expect(kept).toHaveBeenLastCalledWith('Band added');
+    expect(sheet).toBeUndefined();
+
+    await click(find('#add-band'));
+    expect(button('Rock').getAttribute('aria-pressed')).toBe('true');
+    await click(button('Ballad'));
+    await click(find('.band-parts input'));
+    await click(button('Add Simple'));
+    expect(names()).toEqual(['Melody', 'Ballad bass', 'Ballad chords']);
+    // Nobody to play: nothing to hear or add.
+    await click(find('#add-band'));
+    for (const input of container.querySelectorAll<HTMLInputElement>('.band-parts input:checked')) await click(input);
+    expect(button('Play Simple').hasAttribute('disabled')).toBe(true);
+  });
+
   it('hears an ending from the bar before it', async () => {
     await click(find('#edit-sections'));
     await click(button('Full song'));

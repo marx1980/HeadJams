@@ -200,7 +200,8 @@ button.on { background: var(--color, var(--accent)); color: var(--accent-contras
 .sketch-play { top: 0; bottom: 0; width: 2px; background: var(--text); }
 .row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 10px 0; }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--card-radius); padding: 12px; margin: 12px 0; display: flex; flex-direction: column; gap: 8px; box-shadow: var(--card-shadow); }
-.toast-undo { margin-left: 10px; min-height: 32px; padding: 2px 12px; background: var(--surface); color: var(--text); }
+.toast button { position: relative; margin-left: 8px; min-height: 32px; padding: 2px 12px; background: var(--surface); color: var(--text); }
+.toast button::after { position: absolute; inset: -6px -4px; content: ''; }
 .toast { position: fixed; z-index: 30; top: 10px; right: 10px; display: flex; align-items: center; background: var(--success); color: var(--success-contrast); padding: 8px 14px; border-radius: var(--control-radius); }
 .hint { opacity: 0.7; }
 .library-heading, .library-filters, .sound-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -796,7 +797,9 @@ select.chip { display: block; background-image: none; text-align: center; text-a
 .song-block > .playhead { position: absolute; top: 20px; bottom: 2px; width: 2px; background: var(--text); pointer-events: none; }
 .song-actions, .song-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .song-actions button, .song-values button, .song-ask button { height: 40px; min-height: 0; padding: 0 12px; }
-.song-add h3 { margin: 0 0 8px; font-size: 1rem; }
+.song-add h3 { align-self: center; margin: 0; font-size: 1rem; }
+.song-add .band-tile { grid-column: 2 / span 2; height: 48px; grid-auto-flow: column; justify-content: center; align-items: center; gap: 8px; }
+.band-tile span { margin-left: 4px; font-size: 1rem; }
 .song-values button { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .song-values span:last-child { color: var(--text-muted); font-size: .875rem; white-space: nowrap; }
 .song-ask { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -821,8 +824,8 @@ select.chip { display: block; background-image: none; text-align: center; text-a
   .song-screen { gap: 8px; }
   .song-screen > .panel { padding: 8px 12px 10px; }
   .song-card { gap: 8px; }
-  .song-add h3 { margin-bottom: 4px; }
   .song-add .instrument-tile { height: 52px; }
+  .song-add .band-tile { height: 40px; }
 }
 @media (max-width: 349px) {
   .song-edit .segments { gap: 6px; }
@@ -844,6 +847,10 @@ select.chip { display: block; background-image: none; text-align: center; text-a
 .sheet-controls select, .sheet-into select { box-sizing: border-box; width: 100%; height: 40px; padding-left: 10px; font-size: 1rem; }
 @media (max-width: 359px) { .sheet-controls select { padding-left: 8px; font-size: .875rem; } }
 .sheet .check-label { min-height: 40px; }
+.band-styles { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.band-styles button { padding: 0 2px; font-size: .9375rem; }
+.band-parts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.band-parts label { font-size: .9375rem; }
 .sheet-into { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
 .sheet-into button { height: 40px; }
 .sheet-empty { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -852,7 +859,11 @@ select.chip { display: block; background-image: none; text-align: center; text-a
 .chord-suggestion select { min-width: 0; height: 40px; }
 .chord-suggestion > span:last-child { color: var(--text-muted); font-size: .8125rem; text-align: right; font-variant-numeric: tabular-nums; }
 .chord-suggestion > .low-confidence-label:last-child { color: var(--warning); }
-@media (min-width: 700px) { .song-add .instrument-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (min-width: 700px) {
+  .song-add .instrument-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .song-add h3 { grid-column: span 4; }
+  .song-add .band-tile { grid-column: span 2; }
+}
 @media (min-width: 900px), (max-height: 480px) and (min-width: 560px) {
   .sheet-backdrop { background: none; }
   .sheet.panel { top: 64px; right: max(12px, calc((100vw - 1500px) / 2 + 12px)); bottom: auto; left: auto; width: 420px; max-height: calc(100vh - 80px); border-width: 1px; border-radius: var(--card-radius); box-shadow: 0 12px 40px #0009; }

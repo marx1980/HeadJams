@@ -75,11 +75,16 @@ export function layoutChordRow(text: string, stepsPerBar: number, bars: number):
 }
 
 /** Compile a chord row into chord events (ids start with "row-") on a loop of `bars` bars. */
-export function compileChordRow(row: ChordRow, stepsPerBar: number, bars: number): ChordEvent[] {
+export const compileChordRow = (row: ChordRow, stepsPerBar: number, bars: number): ChordEvent[] =>
+  strumChords(layoutChordRow(row.chords, stepsPerBar, bars).chords, row, stepsPerBar);
+
+/** Play chords with a chord row's pattern, wherever they start and end. */
+export function strumChords(
+  chords: readonly Omit<RowChord, 'symbol'>[], row: Omit<ChordRow, 'chords'>, stepsPerBar: number, idPrefix = 'row',
+): ChordEvent[] {
   const custom = row.pattern === 'custom' && row.customBar && /^[DdUuPpxk1-6.]{16}$/.test(row.customBar)
     ? { id: 'custom', label: 'Tapped', bar: row.customBar } : undefined;
   const pattern = custom ?? STRUM_PATTERNS.find((item) => item.id === row.pattern) ?? STRUM_PATTERNS[0];
-  const { chords } = layoutChordRow(row.chords, stepsPerBar, bars);
   const scale = stepsPerBar / 16;
   // Stroke positions in steps from the bar start (sixteenths that fall between steps are skipped).
   const strokes = [...pattern.bar].flatMap((symbol, index) => {
@@ -105,7 +110,7 @@ export function compileChordRow(row: ChordRow, stepsPerBar: number, bars: number
     inChord.forEach((stroke, index) => {
       const next = inChord[index + 1]?.step ?? end;
       const base = {
-        id: `row-${chord.step}-${stroke.step}`,
+        id: `${idPrefix}-${chord.step}-${stroke.step}`,
         step: stroke.step,
         root: chord.root,
         quality: chord.quality,

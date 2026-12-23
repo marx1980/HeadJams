@@ -12,7 +12,7 @@ export const ACCOMPANIMENTS: ReadonlyArray<{ id: Accompaniment; label: string; s
 ];
 
 /** Chord tones voiced between E3 and G4, each chord moving as little as possible from the last. */
-function voice(chord: ProgressionChord, previous: number[] | undefined): number[] {
+export function voice(chord: ProgressionChord, previous: number[] | undefined): number[] {
   const classes = [...new Set(chordPitches(chord.root, chord.quality).map((pitch) => ((pitch % 12) + 12) % 12))];
   const options: number[][] = [];
   for (let low = 52; low <= 60; low++) {
@@ -111,18 +111,22 @@ export function addProgressionTrack(project: Project, sourceChannelId: string, p
 
 const pitchClass = (pitch: number) => ((Math.round(pitch) % 12) + 12) % 12;
 
-/** The chords a track plays, read back from its strums, or from notes that start together over their root. */
+/** The chords a track plays, read back from its strums, or from notes that sound together over their root. */
 export function chordsOfTrack(channel: Pick<Channel, 'notes' | 'chordEvents'>): ProgressionChord[] {
   const found: ProgressionChord[] = channel.chordEvents?.length
     ? channel.chordEvents.map(({ step, durationSteps, root, quality }) => ({ step, durationSteps, root, quality }))
     : [...new Set((channel.notes ?? []).map((note) => note.step))].flatMap((step) => {
-      const notes = channel.notes.filter((note) => note.step === step);
+      const notes = channel.notes.filter((note) => note.step <= step && note.step + note.durationSteps > step);
       const root = Math.min(...notes.map((note) => note.pitch));
       const classes = [...new Set(notes.map((note) => pitchClass(note.pitch)))].sort().join();
       const quality = CHORD_QUALITIES.find((item) => [...new Set(chordPitches(root, item.id).map(pitchClass))].sort().join() === classes)?.id;
-      return quality ? [{ step, durationSteps: Math.max(...notes.map((note) => note.durationSteps)), root, quality }] : [];
+      // A broken chord counts from its first note.
+      const from = Math.min(...notes.map((note) => note.step));
+      return quality ? [{ step: from, durationSteps: Math.max(...notes.map((note) => note.step + note.durationSteps)) - from, root, quality }] : [];
     });
   return found.sort((a, b) => a.step - b.step).reduce<ProgressionChord[]>((chords, chord) => {
+    // The later reading of the same notes has more of the chord.
+    if (chords.at(-1)?.step === chord.step) chords.pop();
     const last = chords.at(-1);
     if (last && pitchClass(last.root) === pitchClass(chord.root) && last.quality === chord.quality) {
       last.durationSteps = Math.max(last.durationSteps, chord.step + chord.durationSteps - last.step);

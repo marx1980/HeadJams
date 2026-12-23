@@ -26,6 +26,8 @@ describe('command parsing', () => {
     expect(ids('dodaj bas')).toEqual(['bass']);
     expect(ids('tiša gitara')).toEqual(['softer']);
     expect(parseCommand('make bar 2 simpler').commands[0]).toEqual({ id: 'simpler', bar: 1 });
+    expect(ids('Add a backing band')).toEqual(['band']);
+    expect(ids('dodaj bend')).toEqual(['band']);
     expect(ids('hello')).toEqual([]);
   });
 });
@@ -43,6 +45,12 @@ describe('commands', () => {
       expect(melody.filter((note) => note.step < 8)).toHaveLength(6);
       expect(melody.filter((note) => note.step >= 8).map((note) => note.step)).toEqual([8, 12]);
     }
+  });
+
+  it('offers a band for the parts that are missing', () => {
+    const result = runCommand(hummed(), { id: 'band' });
+    expect('options' in result && result.options.map((option) => option.project.channels.map((channel) => channel.name).slice(2))).toEqual(Array.from({ length: 3 }, () => ['Pop drums', 'Pop bass']));
+    expect(runCommand({ ...hummed(), channels: [] }, { id: 'band' })).toEqual({ label: 'Band', message: 'No melody' });
   });
 
   it('offers harmony, bass and drums as separate new tracks', () => {

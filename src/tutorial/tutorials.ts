@@ -325,11 +325,12 @@ export const TUTORIALS: Tutorial[] = [
     ],
   },
   {
-    id: 'arrangement-assist', title: 'Get chords, bass and harmony', tab: 'song', group: 'Assist', level: 'intermediate', estMinutes: 2,
-    summary: 'Generate accompaniment tracks from a melody.', features: ['arrangement-assist'], doneMessage: 'Generated tracks can be edited, replaced or removed.',
+    id: 'arrangement-assist', title: 'Get a band, chords, bass and harmony', tab: 'song', group: 'Assist', level: 'intermediate', estMinutes: 2,
+    summary: 'A backing band or single parts for a melody.', features: ['arrangement-assist'], doneMessage: 'Generated tracks can be edited, replaced or removed.',
     steps: [
-      info('Each tile makes a part for your melody.', { view: 'song', target: '.song-add' }),
-      { view: 'song', song: 'chords', text: 'Play the choices with your melody, then Add one as a separate track.', target: '.sheet .suggestion-set', fallback: 'Hum or write a melody first.', done: (s) => s.project.channels.some((c) => c.generatedMetadata) },
+      info('Band plays drums, bass and chords under your melody. The other tiles make one part.', { view: 'song', target: '.song-add' }),
+      { view: 'song', song: 'band', text: 'Choose a style, play the three versions, then Add one.', target: '.sheet .suggestion-set', fallback: 'Hum or write a melody first.', done: (s) => s.project.channels.some((c) => c.generatedMetadata?.band) },
+      { view: 'song', song: 'chords', text: 'Play the choices with your melody, then Add one as a separate track.', target: '.sheet .suggestion-set', fallback: 'Hum or write a melody first.', done: (s) => s.project.channels.some((c) => c.generatedMetadata && !c.generatedMetadata.band) },
       info('Harmony has extra voices, and Accompaniment in four styles. Put in replaces a track made earlier.', { view: 'song', song: 'harmony', target: '.sheet .segments' }),
     ],
   },
