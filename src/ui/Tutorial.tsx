@@ -85,7 +85,7 @@ export function TutorialMenu({ tab, done, onPick, onResetProgress, onClose }: {
 function revealAbove(el: HTMLElement, panel: HTMLElement) {
   if (el.closest('.bar, .tabs')) return; // the header and the tab bar are always on screen
   const behavior = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
-  if (el.closest('.header-tile, .notes-screen')) { el.scrollIntoView?.({ block: 'center', behavior }); return; }
+  if (el.closest('.header-tile, .notes-screen, .sheet')) { el.scrollIntoView?.({ block: 'center', behavior }); return; }
   const top = Math.max(0, document.querySelector('.bar')?.getBoundingClientRect().bottom ?? 0);
   const space = panel.getBoundingClientRect().top - top;
   const box = el.getBoundingClientRect();
@@ -141,6 +141,15 @@ export function TutorialOverlay({ tutorial, state, onExit, onStep, onComplete }:
     els.slice(0, 40).forEach((e) => e.classList.add('tut-highlight'));
     return () => els.forEach((e) => e.classList.remove('tut-highlight'));
   });
+
+  // A sheet opened by a step stands on top of this panel, whatever height the step's text gives it.
+  useEffect(() => {
+    const panel = dialogRef.current;
+    if (!panel) return;
+    const root = document.documentElement;
+    root.style.setProperty('--tutorial-space', `${Math.round(window.innerHeight - panel.getBoundingClientRect().top)}px`);
+  });
+  useEffect(() => () => { document.documentElement.style.removeProperty('--tutorial-space'); }, []);
 
   // Each step starts with its control in view, between the header and this panel.
   useEffect(() => {

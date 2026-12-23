@@ -1,5 +1,6 @@
 import { songBars } from '../model/tempo';
 import type { Project } from '../model/project';
+import type { SongSheetId } from '../ui/SongScreen';
 
 export interface TutorialState {
   project: Project;
@@ -27,6 +28,8 @@ export interface TutorialStep {
   menu?: 'file';
   /** Open the first track in the Notes screen, with one of its panels when named; for strums, the first guitar chord track. */
   pianoRoll?: true | 'all' | 'chords' | 'strums';
+  /** Edit the song's sections, or open one of the Song sheets. */
+  song?: 'edit' | SongSheetId;
   /** Open the ⋯ tools of the first or the last (just added) track, or a track's Pattern tools. */
   trackTools?: 'first' | 'last' | 'pattern';
   /** CSS selector of the element to highlight ("tap here"). */
@@ -85,7 +88,7 @@ export const FEATURES: { id: string; label: string }[] = [
   { id: 'recording', label: 'Microphone recording' }, { id: 'import', label: 'Importing audio and the library' },
   { id: 'sample-editor', label: 'Sample Editor' }, { id: 'recognition', label: 'Melody, bass and beatbox recognition' },
   { id: 'recognition-edit', label: 'Recognition correction' }, { id: 'patterns', label: 'Patterns' },
-  { id: 'timeline', label: 'Arrangement timeline' }, { id: 'song-timing', label: 'Tempo changes, automation and play from a bar' }, { id: 'arrangement-assist', label: 'Arrangement assistance' },
+  { id: 'timeline', label: 'Song sections and timeline' }, { id: 'song-timing', label: 'Tempo changes, fades and play from a bar' }, { id: 'arrangement-assist', label: 'Chords, bass, drums and harmony' },
   { id: 'export-options', label: 'Export options' }, { id: 'privacy-offline', label: 'Privacy and offline use' },
   { id: 'confidence-cues', label: 'Confidence and source-take cues' }, { id: 'keyboard-navigation', label: 'Keyboard navigation' },
   { id: 'library-tools', label: 'Search and tags' },
@@ -176,10 +179,10 @@ export const TUTORIALS: Tutorial[] = [
     id: 'composition', title: '7. Build a composition', tab: 'song', group: 'Patterns', level: 'intermediate', estMinutes: 2,
     summary: 'Patterns, piano roll, chords and the timeline.', features: ['patterns', 'piano-roll', 'timeline'], doneMessage: 'You arranged a song!',
     steps: [
-      { view: 'song', text: 'Create a pattern so your composition can have multiple sections.', target: '#new-pattern', done: (s) => s.project.patterns.length > s.base.patterns.length },
+      { view: 'song', song: 'edit', text: 'Create a pattern so your composition can have multiple sections.', target: '#new-pattern', done: (s) => s.project.patterns.length > s.base.patterns.length },
       { view: 'beat', pianoRoll: true, text: 'Tap an empty place to add a note, drag it to move it, and drag its end to make it longer. Lighter rows belong to the key.', target: '#piano-roll-cell', done: (s) => countPianoNotes(s.project) > countPianoNotes(s.base) },
       { view: 'beat', pianoRoll: 'chords', text: 'Choose a root and a chord, then tap Add chord.', target: '#add-chord', done: (s) => countPianoNotes(s.project) >= countPianoNotes(s.base) + 3 },
-      { view: 'song', text: 'Add the selected pattern to the timeline to create a song arrangement.', target: '.arrangement-heading button', done: (s) => s.project.arrangement.length > s.base.arrangement.length },
+      { view: 'song', text: 'Add a section to the song. A new one plays the pattern on the grid.', target: '#add-section', done: (s) => s.project.arrangement.length > s.base.arrangement.length },
     ],
   },
   {
@@ -296,15 +299,15 @@ export const TUTORIALS: Tutorial[] = [
     id: 'song-patterns', title: 'Multiple patterns and the launcher', tab: 'song', group: 'Patterns', level: 'intermediate', estMinutes: 1,
     summary: 'Make variations and switch between them.', features: ['patterns'], doneMessage: 'Patterns let you build sections.',
     steps: [
-      { view: 'song', text: 'Create a new pattern.', target: '#new-pattern', done: (s) => s.project.patterns.length > s.base.patterns.length },
-      { view: 'song', text: 'Tap a pattern to select it and edit it on the Beat screen.', target: '.composition button.secondary', done: (s) => s.project.currentPatternId !== s.base.currentPatternId },
+      { view: 'song', song: 'edit', text: 'Create a new pattern.', target: '#new-pattern', done: (s) => s.project.patterns.length > s.base.patterns.length },
+      { view: 'song', song: 'edit', text: 'Tap a pattern to select it and edit it on the Beat screen.', target: '.song-patterns button', done: (s) => s.project.currentPatternId !== s.base.currentPatternId },
     ],
   },
   {
     id: 'timeline', title: 'Arrange a song on the timeline', tab: 'song', group: 'Arrangement', level: 'intermediate', estMinutes: 1,
-    summary: 'Put patterns in order.', features: ['timeline'], doneMessage: 'Press Play to hear the arrangement.',
+    summary: 'Put sections in order.', features: ['timeline'], doneMessage: 'Press Play to hear the arrangement.',
     steps: [
-      { view: 'song', text: 'Add the selected pattern to the timeline. Repeat for other patterns.', target: '.arrangement-heading button', done: (s) => s.project.arrangement.length > s.base.arrangement.length },
+      { view: 'song', text: 'Add a section, then choose its name and its size. Earlier and Later move it.', target: '#add-section', done: (s) => s.project.arrangement.length > s.base.arrangement.length },
       { text: 'Press Play to hear the song.', target: '#play-btn', done: (s) => s.events.has('play') },
     ],
   },
@@ -314,20 +317,20 @@ export const TUTORIALS: Tutorial[] = [
     doneMessage: 'Tempo, fades and pans follow the song in playback and export.',
     steps: [
       { view: 'beat', text: 'Make the loop 2 or 4 bars long (or arrange a song) so there is room for changes.', target: '#loop-bars', done: (s) => songBars(s.project) >= 2 },
-      { view: 'song', text: 'Add a tempo change. Choose its bar, its BPM, and whether it changes at once or glides over a few bars.', target: '#tempo-add',
+      { view: 'song', song: 'tempo', text: 'Add a tempo change. Choose its bar, its BPM, and whether it changes at once or glides over a few bars.', target: '#tempo-add',
         done: (s) => (s.project.tempoChanges?.length ?? 0) > (s.base.tempoChanges?.length ?? 0) },
-      { view: 'song', text: 'Pick a track and add two Volume points, say 100% at one bar and 0% at a later one, for a fade. Pan works the same way.', target: '#automation-add',
+      { view: 'song', song: 'fades', text: 'Pick a track and add two Volume points, say 100% at one bar and 0% at a later one, for a fade. Pan works the same way.', target: '#automation-add',
         done: (s) => (s.project.automation ?? []).reduce((count, lane) => count + lane.points.length, 0) >= 2 },
-      { view: 'song', text: 'Choose a bar and Play from there to hear it straight away. Tapping a bar on the timeline does the same.', target: '#play-from-btn', done: (s) => s.events.has('play') },
+      { view: 'song', song: 'edit', text: 'Choose a bar and Play from there to hear it straight away. After Done, tapping the song at the top does the same.', target: '#play-from-btn', done: (s) => s.events.has('play') },
     ],
   },
   {
     id: 'arrangement-assist', title: 'Get chords, bass and harmony', tab: 'song', group: 'Assist', level: 'intermediate', estMinutes: 2,
     summary: 'Generate accompaniment tracks from a melody.', features: ['arrangement-assist'], doneMessage: 'Generated tracks can be edited, replaced or removed.',
     steps: [
-      info('Pick a melody source. Chord suggestions come from your melody.', { view: 'song', target: '[aria-label="Arrangement assistance"]' }),
-      { text: 'Preview, then add a result as a separate generated track.', target: '[aria-label="Arrangement assistance"]', done: (s) => s.project.channels.some((c) => c.generatedMetadata) },
-      info('Choose Acoustic, Pop, Electronic or Orchestral styles for harmony and accompaniment. Replace or remove generated tracks any time.', { target: '[aria-label="Arrangement style"]' }),
+      info('Each tile makes a part for your melody.', { view: 'song', target: '.song-add' }),
+      { view: 'song', song: 'chords', text: 'Play the choices with your melody, then Add one as a separate track.', target: '.sheet .suggestion-set', fallback: 'Hum or write a melody first.', done: (s) => s.project.channels.some((c) => c.generatedMetadata) },
+      info('Harmony has extra voices, and Accompaniment in four styles. Put in replaces a track made earlier.', { view: 'song', song: 'harmony', target: '.sheet .segments' }),
     ],
   },
   {

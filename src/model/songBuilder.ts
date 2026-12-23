@@ -84,7 +84,7 @@ export function buildSong(project: Project, sections: readonly SongSection[]): P
     const length = pattern.lengthSteps || totalSteps(next);
     const muted = mutedForDensity(next, pattern.channels, section.density);
     arrangement.push({
-      id: `clip-${index + 1}`, patternId: pattern.id, startStep: start, lengthSteps: length, section: section.name,
+      id: `clip-${index + 1}`, patternId: pattern.id, startStep: start, lengthSteps: length, section: section.name, density: section.density,
       ...(muted.length ? { mutedChannelIds: muted } : {}),
     });
     start += length;

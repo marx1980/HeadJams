@@ -81,3 +81,40 @@ export function HeaderMenu({ onClose, label, children }: { onClose: () => void; 
   useDismiss(ref, onClose);
   return <div ref={ref} role="group" aria-label={label} className="header-menu panel">{children}</div>;
 }
+
+/** Short sheet over the work: from the bottom on phones, at the right on wide screens. A tap outside or Escape closes it. */
+export function Sheet({ label, className = '', onClose, children }: { label: string; className?: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus({ preventScroll: true });
+    const onKey = (event: KeyboardEvent) => {
+      // A tutorial or a sound picker on top takes the keyboard first.
+      if (document.querySelector('.tutorial-overlay, .sound-picker')) return;
+      if (event.key === 'Escape') { closeRef.current(); return; }
+      if (event.key !== 'Tab' || !ref.current) return;
+      const controls = [...ref.current.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled])')];
+      const [first, last] = [controls[0], controls.at(-1)];
+      const inside = ref.current.contains(document.activeElement) && document.activeElement !== ref.current;
+      if (event.shiftKey && (!inside || document.activeElement === first)) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && (!inside || document.activeElement === last)) { event.preventDefault(); first?.focus(); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      if (before?.isConnected) before.focus({ preventScroll: true });
+    };
+  }, []);
+  return (
+    <>
+      <div className="sheet-backdrop" onClick={onClose} />
+      <section className={`sheet panel ${className}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={ref}>
+        <div className="sheet-heading"><h2>{label}</h2>
+          <button className="secondary icon-btn" aria-label={`Close ${label}`} onClick={onClose}><Icon name="close" /></button></div>
+        {children}
+      </section>
+    </>
+  );
+}

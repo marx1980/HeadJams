@@ -1,6 +1,6 @@
 import { CHORD_QUALITIES, chordPitches } from './music';
 import {
-  addChannel, MAX_CHANNELS, MAX_PITCH, removeChannel, totalSteps, updateChannel, type NoteEvent, type Project,
+  addChannel, MAX_CHANNELS, MAX_PITCH, removeChannel, replaceChannel, totalSteps, updateChannel, type Channel, type NoteEvent, type Project,
 } from './project';
 import type { ChordSuggestion } from '../library/chordSuggestion';
 
@@ -35,6 +35,10 @@ function validNotes(project: Project, notes: readonly NoteEvent[]): NoteEvent[] 
     && (note.confidence === undefined || (Number.isFinite(note.confidence) && note.confidence >= 0 && note.confidence <= 1)),
   ).map((note) => ({ ...note }));
 }
+
+/** Parts are made for the user's own tracks and for a next phrase, not for other generated parts. */
+export const isMelodySource = (channel: Pick<Channel, 'generatedMetadata'>) =>
+  !channel.generatedMetadata || channel.generatedMetadata.kind === 'phrase-variation';
 
 function averageConfidence(notes: readonly NoteEvent[]): number {
   return notes.reduce((sum, note) => sum + (note.confidence ?? 0.7), 0) / notes.length;
@@ -97,7 +101,7 @@ export function generateBassFromMelody(notes: readonly NoteEvent[], stepCount: n
 export function addGeneratedBassChannel(project: Project, sourceChannelId: string, notes: readonly NoteEvent[]): Project {
   const source = project.channels.find((channel) => channel.id === sourceChannelId);
   const valid = validNotes(project, notes);
-  if (!source || source.generatedMetadata || !valid.length || project.channels.length >= MAX_CHANNELS) return project;
+  if (!source || !isMelodySource(source) || !valid.length || project.channels.length >= MAX_CHANNELS) return project;
   const next = addChannel(project, `Generated bass · ${source.name}`, 'bass-6');
   const channel = next.channels.at(-1);
   if (!channel || next === project) return project;
@@ -106,27 +110,6 @@ export function addGeneratedBassChannel(project: Project, sourceChannelId: strin
     generatedMetadata: {
       generatedBy: 'arrangement-assistant',
       kind: 'bass-generation',
-      sourceChannelId,
-      confidence: averageConfidence(valid),
-    },
-  });
-}
-
-export function replaceGeneratedBassChannel(
-  project: Project,
-  channelId: string,
-  sourceChannelId: string,
-  notes: readonly NoteEvent[],
-): Project {
-  const channel = project.channels.find((item) => item.id === channelId);
-  const source = project.channels.find((item) => item.id === sourceChannelId);
-  const valid = validNotes(project, notes);
-  if (!channel?.generatedMetadata || channel.generatedMetadata.kind !== 'bass-generation'
-    || !source || source.generatedMetadata || !valid.length) return project;
-  return updateChannel(project, channelId, {
-    notes: valid,
-    generatedMetadata: {
-      ...channel.generatedMetadata,
       sourceChannelId,
       confidence: averageConfidence(valid),
     },
@@ -145,7 +128,7 @@ export function addGeneratedArrangementChannel(
 ): Project {
   const source = project.channels.find((channel) => channel.id === sourceChannelId);
   const valid = validNotes(project, notes);
-  if (!source || source.generatedMetadata || !name.trim() || !soundId || !valid.length
+  if (!source || !isMelodySource(source) || !name.trim() || !soundId || !valid.length
     || project.channels.length >= MAX_CHANNELS) return project;
   const next = addChannel(project, name, soundId);
   const channel = next.channels.at(-1);
@@ -161,28 +144,6 @@ export function addGeneratedArrangementChannel(
   });
 }
 
-export function replaceGeneratedArrangementChannel(
-  project: Project,
-  channelId: string,
-  sourceChannelId: string,
-  kind: GeneratedArrangementKind,
-  notes: readonly NoteEvent[],
-): Project {
-  const channel = project.channels.find((item) => item.id === channelId);
-  const source = project.channels.find((item) => item.id === sourceChannelId);
-  const valid = validNotes(project, notes);
-  if (!channel?.generatedMetadata || channel.generatedMetadata.kind !== kind
-    || !source || source.generatedMetadata || !valid.length) return project;
-  return updateChannel(project, channelId, {
-    notes: valid,
-    generatedMetadata: {
-      ...channel.generatedMetadata,
-      sourceChannelId,
-      confidence: averageConfidence(valid),
-    },
-  });
-}
-
 export function addGeneratedChordChannel(
   project: Project,
   sourceChannelId: string,
@@ -190,7 +151,7 @@ export function addGeneratedChordChannel(
 ): Project {
   const source = project.channels.find((channel) => channel.id === sourceChannelId);
   const valid = validSuggestions(project, suggestions);
-  if (!source || source.generatedMetadata || !valid.length || project.channels.length >= MAX_CHANNELS) return project;
+  if (!source || !isMelodySource(source) || !valid.length || project.channels.length >= MAX_CHANNELS) return project;
   const next = addChannel(project, `Suggested chords · ${source.name}`, 'keys-1');
   if (next === project) return project;
   const channel = next.channels.at(-1);
@@ -202,27 +163,21 @@ export function addGeneratedChordChannel(
   });
 }
 
-export function replaceGeneratedChordChannel(
-  project: Project,
-  channelId: string,
-  sourceChannelId: string,
-  suggestions: readonly ChordSuggestion[],
-): Project {
-  const channel = project.channels.find((item) => item.id === channelId);
-  const source = project.channels.find((item) => item.id === sourceChannelId);
-  const valid = validSuggestions(project, suggestions);
-  if (!channel?.generatedMetadata || channel.generatedMetadata.kind !== 'chord-suggestions'
-    || !source || source.generatedMetadata || !valid.length) return project;
-  const confidence = valid.reduce((sum, suggestion) => sum + suggestion.confidence, 0) / valid.length;
-  return updateChannel(project, channelId, {
-    notes: channelNotes(valid),
-    generatedMetadata: { ...channel.generatedMetadata, sourceChannelId, confidence },
-  });
-}
-
 export function removeGeneratedChordChannel(project: Project, channelId: string): Project {
   const channel = project.channels.find((item) => item.id === channelId);
   return channel?.generatedMetadata?.kind === 'chord-suggestions' ? removeChannel(project, channelId) : project;
+}
+
+/** Make a track with `add` in the place of an existing one, which keeps its spot in the mix. */
+export function putInTrack(project: Project, channelId: string, add: (project: Project) => Project): Project {
+  const old = project.channels.find((item) => item.id === channelId);
+  if (!old) return project;
+  const without = removeChannel(project, channelId);
+  const added = add(without);
+  const made = added.channels.at(-1);
+  if (added === without || !made) return project;
+  const { volume, pan, room, mute, solo } = old;
+  return replaceChannel(project, channelId, { ...made, volume, pan, room, mute, solo });
 }
 
 export function removeGeneratedTrack(project: Project, channelId: string): Project {

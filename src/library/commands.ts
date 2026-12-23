@@ -1,7 +1,8 @@
 import { addKitChannel, findDrumKit } from './drumKits';
 import { harmonyFor, HARMONY_PRESETS } from './phrases';
 import { detectKey, suggestProgressions } from './progressions';
-import { addGeneratedArrangementChannel, addGeneratedBassChannel, generateBassFromChords, generateBassFromMelody } from '../model/arrangement';
+import { addGeneratedArrangementChannel, addGeneratedBassChannel, generateBassFromChords, generateBassFromMelody, isMelodySource } from '../model/arrangement';
+import { chordsInLoop } from '../model/chordTrack';
 import { channelRole, mutedForDensity } from '../model/songBuilder';
 import { addPattern, MAX_CHANNELS, setBpm, totalSteps, updateChannel, type Channel, type NoteEvent, type Project } from '../model/project';
 
@@ -89,7 +90,7 @@ export type CommandResult = { label: string; options: CommandOption[] } | { labe
 
 /** The track the user sang or wrote: the first plain note track that is not bass. */
 export function melodyChannel(p: Project): Channel | undefined {
-  const lines = p.channels.filter((channel) => !channel.lanes && !channel.generatedMetadata && (channel.notes?.length ?? 0) > 0);
+  const lines = p.channels.filter((channel) => !channel.lanes && isMelodySource(channel) && (channel.notes?.length ?? 0) > 0);
   return lines.find((channel) => channelRole(p, channel) === 'melody') ?? lines[0];
 }
 
@@ -201,8 +202,10 @@ export function runCommand(p: Project, command: Command): CommandResult {
     case 'bass': {
       if (!melody) return { label: 'Bass', message: 'No melody' };
       if (!room) return { label: 'Bass', message: 'No room for another track' };
-      const [simple] = suggestProgressions(notes, key, per, p.loopBars, { halfBar: p.loopBars <= 2 });
-      const fromChords = simple ? generateBassFromChords(simple.chords.map((chord) => ({ ...chord, confidence: 0.8, alternatives: [] })), per, totalSteps(p)) : [];
+      // Under the chords the loop already has, or the simplest ones that fit the melody.
+      const played = chordsInLoop(p);
+      const chords = played.length ? played : suggestProgressions(notes, key, per, p.loopBars, { halfBar: p.loopBars <= 2 })[0]?.chords ?? [];
+      const fromChords = generateBassFromChords(chords.map((chord) => ({ ...chord, confidence: 0.8, alternatives: [] })), per, totalSteps(p));
       const options = [
         { id: 'roots', label: 'Roots and fifths', notes: fromChords },
         { id: 'follow', label: 'Follow the melody', notes: generateBassFromMelody(notes, totalSteps(p)) },
@@ -232,9 +235,9 @@ export function runCommand(p: Project, command: Command): CommandResult {
     }
     case 'bigger-chorus': {
       const choruses = p.arrangement.filter((clip) => /chorus|refren/i.test(clip.section ?? ''));
-      if (!choruses.length) return { label: 'Bigger chorus', message: 'No chorus · Song › Song builder' };
+      if (!choruses.length) return { label: 'Bigger chorus', message: 'No chorus' };
       if (choruses.every((clip) => !clip.mutedChannelIds?.length)) return { label: 'Bigger chorus', message: 'Chorus already Big' };
-      const big = { ...p, arrangement: p.arrangement.map((clip) => choruses.includes(clip) ? { ...clip, mutedChannelIds: [] } : clip) };
+      const big = { ...p, arrangement: p.arrangement.map((clip) => choruses.includes(clip) ? { ...clip, density: 'full' as const, mutedChannelIds: [] } : clip) };
       return { label: 'Bigger chorus', options: [{ id: 'all-in', label: 'Everything in', project: big }] };
     }
     case 'ending': {
@@ -249,8 +252,8 @@ export function runCommand(p: Project, command: Command): CommandResult {
       const channels = pattern?.channels ?? song.channels;
       const small = mutedForDensity(song, channels, 'sparse');
       const options = [
-        { id: 'ring', label: 'Last bar rings out', clips: [{ id: `clip-end-${end}`, patternId: last.patternId, startStep: end, lengthSteps: per, section: 'Ending', mutedChannelIds: small }] },
-        { id: 'quiet', label: 'Quiet last round', clips: [{ id: `clip-end-${end}`, patternId: last.patternId, startStep: end, lengthSteps: last.lengthSteps, section: 'Ending', mutedChannelIds: small }] },
+        { id: 'ring', label: 'Last bar rings out', clips: [{ id: `clip-end-${end}`, patternId: last.patternId, startStep: end, lengthSteps: per, section: 'Ending', density: 'sparse' as const, mutedChannelIds: small }] },
+        { id: 'quiet', label: 'Quiet last round', clips: [{ id: `clip-end-${end}`, patternId: last.patternId, startStep: end, lengthSteps: last.lengthSteps, section: 'Ending', density: 'sparse' as const, mutedChannelIds: small }] },
       ];
       return {
         label: 'Ending',

@@ -3,13 +3,12 @@ import {
   addArrangementClip, addChannel, addChordEvent, addCustomSound, addNote, addPattern, addSampleSound, arrangementLength, audibleChannels,
   channelsForPlaybackStep, createChannel, createProject, gridStep, removeArrangementClip, removeChannel, removeNote, removePattern, selectPattern,
   scaleChannelNoteDurations, setBpm, setEffects, setLoopBars, setNoteLength, setScale, setSwingTemplate, shiftChannelNotes,
-  removeChordEvent, setStepEventMetadata, toggleStep, totalSteps, transposeChannelNotes, MAX_CHANNELS,
+  removeChordEvent, setStepEventMetadata, toggleStep, totalSteps, transposeChannelNotes, updateChannel, MAX_CHANNELS,
 } from './project';
 import {
   addGeneratedArrangementChannel, addGeneratedBassChannel, addGeneratedChordChannel,
   generateBassFromChords, generateBassFromMelody,
-  removeGeneratedChordChannel, removeGeneratedTrack, replaceGeneratedArrangementChannel,
-  replaceGeneratedBassChannel, replaceGeneratedChordChannel,
+  putInTrack, removeGeneratedChordChannel, removeGeneratedTrack,
 } from './arrangement';
 import {
   ARRANGEMENT_STYLES, generateChordAccompaniment, generateHarmonyFromMelody,
@@ -195,7 +194,7 @@ describe('project model', () => {
     p = addGeneratedChordChannel(p, 'ch1', first);
     const generatedId = p.channels[1].id;
     const replacement = [{ ...first[0], root: 62, quality: 'minor' as const }];
-    p = replaceGeneratedChordChannel(p, generatedId, 'ch1', replacement);
+    p = putInTrack(p, generatedId, (rest) => addGeneratedChordChannel(rest, 'ch1', replacement));
 
     expect(p.channels[0].notes).toMatchObject([melody]);
     expect(p.channels[1].notes[0]).toMatchObject({ pitch: 62, confidence: replacement[0].confidence });
@@ -210,7 +209,8 @@ describe('project model', () => {
     const suggestions = suggestChordsFromNotes([melody], 0, 'major', 16, 1);
     p = addGeneratedChordChannel(p, 'ch1', suggestions);
     expect(addGeneratedChordChannel(p, p.channels[1].id, suggestions)).toBe(p);
-    expect(replaceGeneratedChordChannel(p, 'ch1', 'ch1', suggestions)).toBe(p);
+    // A part can't take the place of the melody it is made for.
+    expect(putInTrack(p, 'ch1', (rest) => addGeneratedChordChannel(rest, 'ch1', suggestions))).toBe(p);
     expect(removeGeneratedChordChannel(p, 'ch1')).toBe(p);
   });
   it('generates bass notes from chord suggestions and melody notes within the bass register', () => {
@@ -245,10 +245,12 @@ describe('project model', () => {
     expect(p.patterns[0].channels[1].generatedMetadata).toEqual(p.channels[1].generatedMetadata);
 
     const replacement = [{ id: 'replacement', step: 4, pitch: 43, durationSteps: 2, confidence: 0.7 }];
-    p = replaceGeneratedBassChannel(p, bassId, 'ch1', replacement);
+    p = putInTrack(updateChannel(p, bassId, { volume: 0.3, mute: true }), bassId, (rest) => addGeneratedBassChannel(rest, 'ch1', replacement));
+    // The new part keeps the spot of the old one in the mix.
+    expect(p.channels[1]).toMatchObject({ id: bassId, volume: 0.3, mute: true });
+    expect(p.patterns[0].channels[1].notes).toEqual(replacement);
     expect(p.channels[1].notes).toEqual(replacement);
     expect(p.channels[0].notes).toMatchObject([melody]);
-    expect(replaceGeneratedBassChannel(p, 'ch1', 'ch1', replacement)).toBe(p);
     p = removeGeneratedTrack(p, bassId);
     expect(p.channels).toHaveLength(1);
     expect(p.channels[0].notes).toMatchObject([melody]);
@@ -289,9 +291,9 @@ describe('project model', () => {
     expect(p.channels[2].generatedMetadata?.kind).toBe('accompaniment-generation');
 
     const replacement = [{ id: 'replacement', step: 2, pitch: 67, durationSteps: 2 }];
-    p = replaceGeneratedArrangementChannel(p, accompanimentId, 'ch1', 'accompaniment-generation', replacement);
+    p = putInTrack(p, accompanimentId, (rest) => addGeneratedArrangementChannel(rest, 'ch1', 'Rock accompaniment', 'keys-2', 'accompaniment-generation', replacement));
     expect(p.channels[2].notes).toEqual(replacement);
-    expect(replaceGeneratedArrangementChannel(p, harmonyId, 'ch1', 'accompaniment-generation', replacement)).toBe(p);
+    expect(p.channels[2]).toMatchObject({ id: accompanimentId, name: 'Rock accompaniment' });
     expect(p.channels[1].id).toBe(harmonyId);
     expect(p.channels[0].notes).toMatchObject([sourceNote]);
   });

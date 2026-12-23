@@ -1,4 +1,4 @@
-import { chordPitches } from './music';
+import { CHORD_QUALITIES, chordPitches } from './music';
 import { addChannel, createChannel, MAX_CHANNELS, totalSteps, updateChannel, type Channel, type ChordEvent, type NoteEvent, type Project } from './project';
 import type { Progression, ProgressionChord } from '../library/progressions';
 
@@ -107,4 +107,37 @@ export function addProgressionTrack(project: Project, sourceChannelId: string, p
     ...events,
     generatedMetadata: { generatedBy: 'arrangement-assistant', kind: 'chord-suggestions', sourceChannelId, confidence: progression.fit },
   });
+}
+
+const pitchClass = (pitch: number) => ((Math.round(pitch) % 12) + 12) % 12;
+
+/** The chords a track plays, read back from its strums, or from notes that start together over their root. */
+export function chordsOfTrack(channel: Pick<Channel, 'notes' | 'chordEvents'>): ProgressionChord[] {
+  const found: ProgressionChord[] = channel.chordEvents?.length
+    ? channel.chordEvents.map(({ step, durationSteps, root, quality }) => ({ step, durationSteps, root, quality }))
+    : [...new Set((channel.notes ?? []).map((note) => note.step))].flatMap((step) => {
+      const notes = channel.notes.filter((note) => note.step === step);
+      const root = Math.min(...notes.map((note) => note.pitch));
+      const classes = [...new Set(notes.map((note) => pitchClass(note.pitch)))].sort().join();
+      const quality = CHORD_QUALITIES.find((item) => [...new Set(chordPitches(root, item.id).map(pitchClass))].sort().join() === classes)?.id;
+      return quality ? [{ step, durationSteps: Math.max(...notes.map((note) => note.durationSteps)), root, quality }] : [];
+    });
+  return found.sort((a, b) => a.step - b.step).reduce<ProgressionChord[]>((chords, chord) => {
+    const last = chords.at(-1);
+    if (last && pitchClass(last.root) === pitchClass(chord.root) && last.quality === chord.quality) {
+      last.durationSteps = Math.max(last.durationSteps, chord.step + chord.durationSteps - last.step);
+      return chords;
+    }
+    return [...chords, { ...chord, root: 48 + pitchClass(chord.root) }];
+  }, []);
+}
+
+/** The chords of the loop, from the newest track that plays chords; nothing when there is none. */
+export function chordsInLoop(project: Pick<Project, 'channels'>): ProgressionChord[] {
+  for (const channel of [...project.channels].reverse()) {
+    if (channel.mute || (!channel.chordEvents?.length && channel.generatedMetadata?.kind !== 'chord-suggestions')) continue;
+    const chords = chordsOfTrack(channel);
+    if (chords.length) return chords;
+  }
+  return [];
 }
