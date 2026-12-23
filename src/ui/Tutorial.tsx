@@ -5,6 +5,8 @@ import { supportsMidiInput } from '../platform/midi';
 import { Icon } from './Icon';
 import { HeaderTile } from './Popover';
 
+const TAB_LABELS: Record<TutorialTab, string> = { beat: 'Beat', sound: 'Mix', library: 'Library', song: 'Song', global: 'General' };
+
 export function TutorialMenu({ tab, done, onPick, onResetProgress, onClose }: {
   /** Current screen; the hub lists its tutorials first and "Show all tabs" lists everything. */
   tab?: TutorialTab;
@@ -52,7 +54,7 @@ export function TutorialMenu({ tab, done, onPick, onResetProgress, onClose }: {
           if (!items.length) return null;
           return (
             <details key={`${tb}-${group}`} open={tb === tab || all}>
-              <summary>{tb === 'global' ? 'General' : tb[0].toUpperCase() + tb.slice(1)} · {group} ({items.filter((t) => done.has(t.id)).length}/{items.length})</summary>
+              <summary>{TAB_LABELS[tb]} · {group} ({items.filter((t) => done.has(t.id)).length}/{items.length})</summary>
               <ul className="tut-list">{items.map(tutorialRow)}</ul>
             </details>
           );
@@ -81,7 +83,7 @@ export function TutorialMenu({ tab, done, onPick, onResetProgress, onClose }: {
 
 /** Scroll `el` into the part of the screen between the header and the tutorial panel. */
 function revealAbove(el: HTMLElement, panel: HTMLElement) {
-  if (el.closest('.bar')) return; // the header is always on screen
+  if (el.closest('.bar, .tabs')) return; // the header and the tab bar are always on screen
   const behavior = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
   if (el.closest('.header-tile')) { el.scrollIntoView?.({ block: 'center', behavior }); return; }
   const top = Math.max(0, document.querySelector('.bar')?.getBoundingClientRect().bottom ?? 0);
@@ -180,7 +182,7 @@ export function TutorialOverlay({ tutorial, state, onExit, onStep, onComplete }:
         <button className="secondary" disabled={index === 0} onClick={() => setIndex(index - 1)}>Back</button>
         <button disabled={!done} onClick={next}>{last ? 'Finish' : 'Next'}</button>
         {step.target && <button className="secondary" onClick={showMe}>Show me</button>}
-        {!done && <button className="secondary" onClick={() => setSkipped(new Set(skipped).add(index))}>Skip step</button>}
+        {!done && <button className="secondary" onClick={() => setSkipped(new Set(skipped).add(index))}>Skip</button>}
         <button className="secondary" onClick={onExit}>Exit</button>
       </div>
     </div>

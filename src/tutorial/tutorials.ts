@@ -27,6 +27,8 @@ export interface TutorialStep {
   menu?: 'file';
   /** Switch the first channel to piano-roll mode. */
   pianoRoll?: boolean;
+  /** Open the ⋯ tools of the first or the last (just added) track, or a track's Pattern tools. */
+  trackTools?: 'first' | 'last' | 'pattern';
   /** CSS selector of the element to highlight ("tap here"). */
   target?: string;
   done: (s: TutorialState) => boolean;
@@ -59,8 +61,8 @@ export interface Workflow {
 
 export const GROUPS: Record<TutorialTab, string[]> = {
   beat: ['Grid & timing', 'Channels & sounds', 'Kits & chords', 'Mix & tempo', 'Review & access', 'MIDI'],
-  sound: ['Designer', 'Effects'],
-  library: ['Recording', 'Importing', 'Sample Editor', 'Recognition', 'Library tools'],
+  sound: ['Tracks', 'Effects'],
+  library: ['Recording', 'Importing', 'Sample Editor', 'Recognition', 'Designer', 'Library tools'],
   song: ['Patterns', 'Arrangement', 'Assist', 'Export'],
   global: ['Basics', 'Export', 'Privacy & offline'],
 };
@@ -115,7 +117,7 @@ export const TUTORIALS: Tutorial[] = [
     summary: 'Make your loop 1, 2 or 4 bars long.', features: ['loops'], doneMessage: 'Your loop is longer now.',
     steps: [
       { view: 'beat', text: 'Choose how many bars your loop lasts.', target: '#loop-bars', done: (s) => s.project.loopBars !== s.base.loopBars },
-      { view: 'beat', text: 'Place a beat in the new bars (the extra rows; on a phone, › above the tracks shows the next bar, or choose Row to see every bar in one line).', target: '.step', done: (s) => s.project.channels.some((c) => c.steps.some((on, i) => on && i >= s.project.noteLength)) },
+      { view: 'beat', text: 'Place a beat in the new bars (on a phone, › above the tracks shows the next bar).', target: '.step', done: (s) => s.project.channels.some((c) => c.steps.some((on, i) => on && i >= s.project.noteLength)) },
       { text: 'Press Play. The playhead loops back to the start.', target: '#play-btn', done: (s) => s.events.has('play') },
     ],
   },
@@ -124,13 +126,13 @@ export const TUTORIALS: Tutorial[] = [
     summary: 'Make a short pattern repeat, show fewer squares, insert an empty step, and copy a pattern to another track.', features: ['track-pattern'],
     doneMessage: 'Program one bar and let it repeat.',
     steps: [
-      { view: 'beat', text: 'Tap the sliders button on a track to open its pattern tools.', target: '[aria-label^="Pattern tools for"]', done: (s) => s.events.has('pattern-tools') },
-      { view: 'beat', text: 'Choose a shorter Length. That part of the grid repeats across the whole loop.', target: '[aria-label^="Length of"]',
+      { view: 'beat', trackTools: 'first', text: 'Tap ⋯ on a track, then Pattern, to open its pattern tools.', target: '[aria-label^="Pattern tools for"]', done: (s) => s.events.has('pattern-tools') },
+      { view: 'beat', text: 'Choose a shorter Length. That part of the grid repeats across the whole loop.', target: '.track-tools [aria-label^="Length of"]', trackTools: 'pattern',
         done: (s) => anyChannel(s, (c, b) => c.lengthSteps !== b?.lengthSteps) },
-      { view: 'beat', text: 'Choose fewer Steps (1/8 or 1/4) for bigger squares. Hits between squares stay and show as a dot.', target: '[aria-label^="Steps of"]',
+      { view: 'beat', text: 'Choose fewer Steps (1/8 or 1/4) for bigger squares. Hits between squares stay and show as a dot.', target: '[aria-label^="Steps of"]', trackTools: 'pattern',
         done: (s) => anyChannel(s, (c, b) => c.viewSteps !== b?.viewSteps) },
-      info('Set Tap to Insert and tap a step: an empty step appears there and the rest moves one step later. Remove does the opposite. If the last step has a hit, you are asked first.', { view: 'beat', target: '[aria-label^="Tap mode for"]' }),
-      info('Copy and Paste move a pattern to another track or project. With several bars, Fill repeats one bar and Clear empties it.', { view: 'beat', target: '[aria-label$=" pattern"]' }),
+      info('Set Tap to Insert and tap a step: an empty step appears there and the rest moves one step later. Remove does the opposite. If the last step has a hit, you are asked first.', { view: 'beat', trackTools: 'pattern', target: '[aria-label^="Tap mode for"]' }),
+      info('Copy and Paste move a pattern to another track or project. With several bars, Fill repeats one bar and Clear empties it.', { view: 'beat', trackTools: 'pattern', target: '.track-tools [aria-label$=" pattern"]' }),
       { text: 'Press Play to hear it.', target: '#play-btn', done: (s) => s.events.has('play') },
     ],
   },
@@ -138,9 +140,9 @@ export const TUTORIALS: Tutorial[] = [
     id: 'add-channel', title: '4. Add a channel', tab: 'beat', group: 'Channels & sounds', level: 'beginner', estMinutes: 1,
     summary: 'Add a row and give it a sound.', features: ['channels'], doneMessage: 'Channels let you layer drums, bass and more.',
     steps: [
-      { view: 'beat', text: 'Tap "Add channel" to get a new row.', target: '#add-channel', done: (s) => s.project.channels.length > s.base.channels.length },
-      { view: 'beat', text: 'Pick a sound for it from the sound menu.', target: '.sound-picker-trigger', done: (s) => s.events.has('sound-change') },
-      { view: 'beat', text: 'Tap the speaker button to preview a sound.', target: '.preview-btn', done: (s) => s.events.has('preview') },
+      { view: 'beat', text: 'Tap "Add track" to get a new row.', target: '#add-channel', done: (s) => s.project.channels.length > s.base.channels.length },
+      { view: 'beat', text: 'Tap a track name or its picture to pick a sound.', target: '.sound-picker-trigger', done: (s) => s.events.has('sound-change') },
+      { view: 'beat', trackTools: 'last', text: 'Tap ⋯ on a track, then the speaker, to preview its sound.', target: '.preview-btn', done: (s) => s.events.has('preview') },
     ],
   },
   {
@@ -157,7 +159,7 @@ export const TUTORIALS: Tutorial[] = [
     summary: 'Hum, sing, whistle or beatbox and get it on the grid.', features: ['capture'], doneMessage: 'Your idea is on the grid. Edit it like any other notes.',
     requires: ['microphone'],
     steps: [
-      { text: 'Tap Capture, then Record, and hum a short tune. Tap Stop when you are done.', target: '#capture-btn', fallback: 'Capture needs a microphone and permission.', done: (s) => s.events.has('capture') },
+      { text: 'Tap the red Capture button, then Record, and hum a short tune. Tap Stop when you are done.', target: '#capture-btn', fallback: 'Capture needs a microphone and permission.', done: (s) => s.events.has('capture') },
     ],
   },
   {
@@ -188,19 +190,19 @@ export const TUTORIALS: Tutorial[] = [
     ],
   },
   {
-    id: 'mix', title: 'Mix your channels', tab: 'beat', group: 'Mix & tempo', level: 'beginner', estMinutes: 1,
+    id: 'mix', title: 'Mix your channels', tab: 'sound', group: 'Tracks', level: 'beginner', estMinutes: 1,
     summary: 'Volume, pan, mute and solo.', features: ['mix'], doneMessage: 'You can balance a whole mix.',
     steps: [
-      { view: 'beat', text: 'Drag a Volume slider to make a channel louder or quieter.', target: '.strip input[aria-label^="Volume"]', done: (s) => anyChannel(s, (c, b) => !!b && c.volume !== b.volume) },
-      { view: 'beat', text: 'Press M to mute a channel, or S to hear only that channel (solo).', target: '.strip button[aria-pressed]', done: (s) => anyChannel(s, (c, b) => !!b && (c.mute !== b.mute || c.solo !== b.solo)) },
-      { view: 'beat', text: 'Drag a Pan slider to move a sound left or right.', target: '.strip input[aria-label^="Pan"]', done: (s) => anyChannel(s, (c, b) => !!b && c.pan !== b.pan) },
+      { view: 'sound', text: 'Drag a Volume slider to make a track louder or quieter.', target: '.mix-track input[aria-label^="Volume"]', done: (s) => anyChannel(s, (c, b) => !!b && c.volume !== b.volume) },
+      { view: 'sound', text: 'Press M to mute a track, or S to hear only that track (solo).', target: '.mix-track button[aria-pressed]', done: (s) => anyChannel(s, (c, b) => !!b && (c.mute !== b.mute || c.solo !== b.solo)) },
+      { view: 'sound', text: 'Drag a Pan slider to move a sound left or right.', target: '.mix-track input[aria-label^="Pan"]', done: (s) => anyChannel(s, (c, b) => !!b && c.pan !== b.pan) },
     ],
   },
   {
     id: 'templates', title: 'Start from a template', tab: 'beat', group: 'Mix & tempo', level: 'beginner', estMinutes: 1,
     summary: 'Load a ready-made beat.', features: ['templates'], doneMessage: 'Templates are a quick way to start.',
     steps: [
-      { text: 'Open the Template menu next to Apply kit and choose one (this replaces your beat, after asking).', target: '#template-select', done: (s) => s.events.has('template') },
+      { menu: 'file', text: 'Choose a Template next to New project (this replaces your beat, after asking).', target: '#template-select', done: (s) => s.events.has('template') },
       { text: 'Press Play to hear it.', target: '#play-btn', done: (s) => s.events.has('play') },
     ],
   },
@@ -208,7 +210,7 @@ export const TUTORIALS: Tutorial[] = [
     id: 'sound-picker', title: 'Find sounds fast', tab: 'beat', group: 'Channels & sounds', level: 'beginner', estMinutes: 1,
     summary: 'Search, favourite and reuse recent sounds.', features: ['picker-tools'], doneMessage: 'Favourites and Recent make picking quicker.',
     steps: [
-      { view: 'beat', text: 'Open the sound menu on a channel.', target: '.sound-picker-trigger', done: () => typeof document !== 'undefined' && !!document.querySelector('.sound-picker') },
+      { view: 'beat', text: 'Tap a track name or its picture to open the sound menu.', target: '.sound-picker-trigger', done: () => typeof document !== 'undefined' && !!document.querySelector('.sound-picker') },
       info('Type in the search box, browse the groups, or tap ☆ to favourite a sound. Favourites and Recent appear at the top.', { target: '.sound-picker' }),
       { view: 'beat', text: 'Choose a sound.', target: '.sound-picker-trigger', done: (s) => s.events.has('sound-change') },
     ],
@@ -238,10 +240,10 @@ export const TUTORIALS: Tutorial[] = [
     ],
   },
   {
-    id: 'sound-designer', title: 'Design your own sound', tab: 'sound', group: 'Designer', level: 'intermediate', estMinutes: 2,
+    id: 'sound-designer', title: 'Design your own sound', tab: 'library', group: 'Designer', level: 'intermediate', estMinutes: 2,
     summary: 'Shape a synth sound and save it.', features: ['sound-designer'], doneMessage: 'Your sound is saved and ready to use.',
     steps: [
-      info('Move the sliders and preview until it sounds right.', { view: 'sound', target: '.designer' }),
+      info('Move the sliders and preview until it sounds right.', { view: 'library', target: '.designer' }),
       { text: 'Save it to your library.', target: '.designer', done: (s) => s.project.customSounds.length > s.base.customSounds.length },
     ],
   },

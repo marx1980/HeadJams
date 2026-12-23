@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Channel, SoundDef } from '../model/project';
 import type { SampleData } from '../library/sampleStorage';
 import { SampleEditor } from './SampleEditor';
@@ -17,8 +17,10 @@ const SECTION = { name: 'library-section' } as Record<string, string>;
 
 export function SampleLibrary({
   sounds, channels, sampleData, bpm, project, onPreview, onPreviewSample, onUse, onSaveSample, onUpdateSample,
-  onRecordStart, onRecordStop, recordingOffset, onRecognize, onRecognitionBpmChange, onImport, onEdit, onRecognitionEdit, onRemoveIdea, onHearAs, onShiftStart, onLibraryAction, onAudition, playing, onUseSound, onMakeInstrument, onMakeChords,
+  onRecordStart, onRecordStop, recordingOffset, onRecognize, onRecognitionBpmChange, onImport, onEdit, onRecognitionEdit, onRemoveIdea, onHearAs, onShiftStart, onLibraryAction, onAudition, playing, onUseSound, onMakeInstrument, onMakeChords, designer,
 }: {
+  /** The synth designer, shown as the Make a sound section. */
+  designer: ReactNode;
   sounds: SoundDef[];
   channels: Channel[];
   sampleData: ReadonlyMap<string, SampleData>;
@@ -130,6 +132,10 @@ export function SampleLibrary({
       <details className="library-section" {...SECTION}>
         <summary>Find the sound</summary>
         <FindSound project={project} sounds={sounds} playing={playing} onAudition={onAudition} onUse={onUseSound} />
+      </details>
+      <details className="library-section" {...SECTION}>
+        <summary>Make a sound</summary>
+        {designer}
       </details>
       <details className="library-section" {...SECTION}>
         <summary>Sample editor</summary>

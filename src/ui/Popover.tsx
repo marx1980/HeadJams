@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { Icon } from './Icon';
 
 const MARGIN = 8;
 const MOBILE_MAX = 640;
@@ -30,20 +31,12 @@ export function placePopover(
   return { left, bottom: viewport.height - anchor.top + MARGIN, maxHeight: Math.max(120, above) };
 }
 
-/** Header tile: opens in the same place and style as Help; toggled by its header button, closed by Esc or an outside click. */
-export function HeaderTile({ onClose, className = '', children, label }: {
-  onClose: () => void;
-  className?: string;
-  children: ReactNode;
-  label: string;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-
+/** Calls `onClose` on Escape and, unless `keepOpen`, on a press outside `ref` (the buttons that toggle it don't count). */
+function useDismiss(ref: React.RefObject<HTMLElement | null>, onClose: () => void, keepOpen = false) {
   useEffect(() => {
     const onDown = (e: Event) => {
       const t = e.target as Element | null;
-      // Header buttons toggle their own tile, so presses there are not "outside".
-      if (t && !ref.current?.contains(t) && !t.closest?.('.bar, [role="dialog"]')) onClose();
+      if (!keepOpen && t && !ref.current?.contains(t) && !t.closest?.('.bar, .capture-btn, [role="dialog"]')) onClose();
     };
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('mousedown', onDown);
@@ -54,12 +47,32 @@ export function HeaderTile({ onClose, className = '', children, label }: {
       document.removeEventListener('touchstart', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [onClose]);
+  }, [ref, onClose, keepOpen]);
+}
 
+/** Tile for File, Settings, Help and Capture: covers the screen on phones, floats beside the work on wide screens. */
+export function HeaderTile({ onClose, className = '', children, label, keepOpen }: {
+  onClose: () => void;
+  className?: string;
+  children: ReactNode;
+  label: string;
+  /** Only its close button and Escape close it, so a stray tap can't lose work in it. */
+  keepOpen?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useDismiss(ref, onClose, keepOpen);
   return (
     <div ref={ref} role="group" aria-label={label} className={`panel header-tile ${className}`}>
-      <div className="tutorial-heading"><h2>{label}</h2></div>
+      <div className="tutorial-heading"><h2>{label}</h2>
+        <button className="secondary icon-btn" aria-label={`Close ${label}`} onClick={onClose}><Icon name="close" /></button></div>
       {children}
     </div>
   );
+}
+
+/** Short list of buttons that drops from the header's ⋯ button. */
+export function HeaderMenu({ onClose, label, children }: { onClose: () => void; label: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useDismiss(ref, onClose);
+  return <div ref={ref} role="group" aria-label={label} className="header-menu panel">{children}</div>;
 }

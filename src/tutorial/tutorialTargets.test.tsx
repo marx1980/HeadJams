@@ -115,7 +115,9 @@ describe('tutorial target selectors', () => {
     await act(async () => {
       container.querySelector<HTMLButtonElement>('.sample-edit-list button')?.click();
       container.querySelector<HTMLButtonElement>('.sound-picker-trigger')?.click();
-      container.querySelector<HTMLButtonElement>('#make-sound')?.click();
+      container.querySelector<HTMLButtonElement>('[aria-label^="More for"]')?.click();
+    });
+    await act(async () => {
       container.querySelector<HTMLButtonElement>('[aria-label^="Pattern tools for"]')?.click();
     });
     await act(async () => {
@@ -130,7 +132,7 @@ describe('tutorial target selectors', () => {
       tutorial.steps.flatMap((step) => step.target ? [step.target] : [])));
     const findMissing = async () => {
       const found = new Set<string>();
-      for (const label of [undefined, 'File menu', 'Share and export menu']) {
+      for (const label of [undefined, 'File menu']) {
         if (label) await act(async () => { container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)?.click(); });
         for (const selector of selectors) {
           try { if (document.body.querySelector(selector)) found.add(selector); } catch { /* reported below */ }
