@@ -290,11 +290,14 @@ button.on { background: var(--color, var(--accent)); color: var(--accent-contras
 .piano-controls, .chord-controls, .arrangement-controls { margin-top: 10px; }
 .pitch-time-controls { margin-top: 10px; align-items: center; }
 .piano-roll { max-height: 470px; overflow: auto; margin-top: 10px; border: 1px solid var(--border); border-radius: var(--control-radius); }
+.piano-roll-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .piano-row { display: grid; grid-template-columns: 44px repeat(var(--steps, 16), minmax(22px, 1fr)); min-width: 650px; gap: 2px; padding: 2px; }
 .pitch-label { position: sticky; left: 0; z-index: 1; background: var(--surface); font-size: .7rem; display: flex; align-items: center; }
 .piano-cell { min-height: 24px; padding: 0; border-radius: 3px; background: var(--surface-muted); }
 .piano-cell.scale-note { background: color-mix(in srgb, var(--surface-muted) 70%, var(--border)); }
 .piano-cell.note-on { background: var(--accent); border-color: var(--accent); }
+.piano-cell.note-held { background: color-mix(in srgb, var(--accent) 60%, var(--surface)); border-color: transparent; margin-left: -3px; border-radius: 0; }
+.piano-cell.note-end { border-radius: 0 3px 3px 0; }
 .piano-cell.low-confidence, .step.low-confidence { outline: 2px dashed var(--danger); outline-offset: -3px; }
 .step.playing.low-confidence { outline: 3px solid var(--text); box-shadow: inset 0 0 0 2px var(--danger); }
 .piano-cell.has-pitch-bend { position: relative; }
@@ -306,7 +309,7 @@ button.on { background: var(--color, var(--accent)); color: var(--accent-contras
 .timeline { display: grid; grid-auto-rows: minmax(32px, auto); gap: 4px; margin-top: 8px; overflow-x: auto; }
 .arrangement-controls { min-width: 0; max-width: 100%; overflow-x: auto; }
 .timeline-bar { grid-row: 1; border-left: 1px solid var(--border-strong); padding-left: 6px; font-size: .75rem; opacity: .7; }
-.timeline-clip { grid-row: 2; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 4px; background: var(--channel-4); color: var(--text); border-radius: var(--control-radius); padding: 2px 6px; min-width: 0; }
+.timeline-clip { grid-row: 2; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 4px; background: color-mix(in srgb, var(--channel-4) 30%, var(--surface)); border-left: 4px solid var(--channel-4); color: var(--text); border-radius: var(--control-radius); padding: 2px 6px; min-width: 0; }
 .timeline-clip button { min-height: 28px; padding: 0 8px; }
 .arrangement-assistant { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
 .arrangement-assistant h3 { margin: 0; }
@@ -447,6 +450,7 @@ button.on { background: var(--color, var(--accent)); color: var(--accent-contras
 .effect-controls label { min-width: 0; }
 .effect-controls select { width: 100%; box-sizing: border-box; height: 40px; }
 .toast.nudge { top: auto; bottom: calc(120px + env(safe-area-inset-bottom)); }
+.toast.nudge button { margin-left: 8px; background: var(--surface); color: var(--text); }
 .performance-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .performance-modes button { min-height: 40px; }
 /* Capture (hum.md H1) */

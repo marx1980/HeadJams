@@ -1,4 +1,4 @@
-# MusicMaker Hum-to-Music Plan (v2)
+# HeadJams Hum-to-Music Plan (v2)
 
 Status: **Adopted 2026-10-30.** This revises Marko's `hum.md` (2026-10-30). It is the **product goal**; `expansion.md` (sampled instruments, guitar engine) is the sound engine that serves it. The combined build order is tracked in `plan.md`.
 
@@ -6,11 +6,11 @@ Status: **Adopted 2026-10-30.** This revises Marko's `hum.md` (2026-10-30). It i
 
 ## 1. Goal
 
-MusicMaker is for someone who hears music in their head but doesn't play an instrument or know theory:
+HeadJams is for someone who hears music in their head but doesn't play an instrument or know theory:
 
 **Capture an idea → hear it as real instruments → choose by ear → add parts → arrange.**
 
-Promise: *if you can hum it, tap it or draw it, MusicMaker turns it into editable music, and you can always go back to what you performed.*
+Promise: *if you can hum it, tap it or draw it, HeadJams turns it into editable music, and you can always go back to what you performed.*
 
 ### Principles (kept from the original, tightened)
 1. **Ears before theory.** The basic UI uses Higher/Lower, Original/Cleaned/Tight, Simple/Fuller and instrument names. Note names, keys and grids live in advanced views (the existing piano roll and Song tools).

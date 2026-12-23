@@ -1,10 +1,10 @@
-# MusicMaker Sound Library Expansion Plan
+# HeadJams Sound Library Expansion Plan
 
 > **Historical document.** Kept for reference; parts are out of date. Current plan: `plan.md`. Current UI rules: `skill.md`.
 
 ## Objective
 
-Expand MusicMaker's Sound Library with a broader range of melodic instruments, guitar note and chord modes, drum sounds, percussion, and ready-made kits. Replace flat sound dropdowns with a hierarchical picker that remains easy to navigate as the library grows.
+Expand HeadJams's Sound Library with a broader range of melodic instruments, guitar note and chord modes, drum sounds, percussion, and ready-made kits. Replace flat sound dropdowns with a hierarchical picker that remains easy to navigate as the library grows.
 
 ## Product principles
 
@@ -48,7 +48,7 @@ Sound Library
 5. A separate Select action confirms the choice, or a second tap selects it.
 6. The current sound is clearly marked.
 7. Recently used and favourite sounds appear above the main groups.
-8. The same picker component is used wherever MusicMaker currently displays a sound dropdown.
+8. The same picker component is used wherever HeadJams currently displays a sound dropdown.
 
 ### Mobile requirements
 
@@ -227,7 +227,7 @@ Bass
    └─ Acid Bass
 ```
 
-These sounds should work with MusicMaker's hum-a-bass-line workflow and standard piano-roll input.
+These sounds should work with HeadJams's hum-a-bass-line workflow and standard piano-roll input.
 
 ---
 
@@ -536,7 +536,7 @@ Examples:
 
 ## 16. Mic Sample Editing & Enhancement
 
-Expand the current mic-recording workflow beyond Trim and Normalise so recordings added to the Sample Library can be cleaned, corrected, transformed, and prepared for musical use directly inside MusicMaker.
+Expand the current mic-recording workflow beyond Trim and Normalise so recordings added to the Sample Library can be cleaned, corrected, transformed, and prepared for musical use directly inside HeadJams.
 
 ### Editing principles
 
