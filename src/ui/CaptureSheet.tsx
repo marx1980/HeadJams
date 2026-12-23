@@ -6,9 +6,11 @@ import type { Channel } from '../model/project';
 import { guessCaptureKind } from '../library/captureGuess';
 import { trimLeadingSilence } from '../audio/trimSilence';
 import { CaptureReview } from './CaptureReview';
+import { LiveHum } from './LiveHum';
 import { HeaderTile } from './Popover';
 import { Icon } from './Icon';
 import { barNames } from '../model/bars';
+import { hasTempoMap } from '../model/tempo';
 import { DrawPad, TapPad } from './TapDrawPads';
 import type { NoteEvent } from '../model/project';
 import type { Rhythm } from '../library/tapRhythm';
@@ -176,9 +178,15 @@ export function CaptureSheet({
         <button id="capture-starting" className="capture-main" disabled><Icon name="record" className="inline-icon" /> Starting…</button>
       )}
       {phase === 'recording' && (
-        <button id="capture-stop" className="capture-main recording" onClick={() => void finish()}>
-          <Icon name="stop" className="inline-icon" /> Stop · {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}
-        </button>
+        <>
+          {session.current?.listen && (
+            <LiveHum listen={session.current.listen} mode={part === 'beat' ? undefined : part === 'bass' ? 'bass' : 'melody'}
+              bpm={hasTempoMap(project) ? undefined : project.bpm} beatZeroMs={beatZeroMs} />
+          )}
+          <button id="capture-stop" className="capture-main recording" onClick={() => void finish()}>
+            <Icon name="stop" className="inline-icon" /> Stop · {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}
+          </button>
+        </>
       )}
       {error && <p className="error" role="alert">{error}</p>}
     </HeaderTile>

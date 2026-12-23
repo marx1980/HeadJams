@@ -1,4 +1,8 @@
+import { ANALYSIS_RATE, FRAME_SIZE } from '../library/pitchRecognition';
+
 /** One-shot microphone capture for the Capture sheet (hum.md H1). */
+
+const LISTEN_SECONDS = FRAME_SIZE / ANALYSIS_RATE;
 
 export interface CaptureResult {
   samples: Float32Array;
@@ -10,6 +14,31 @@ export interface CaptureResult {
 export interface CaptureSession {
   stop: () => Promise<CaptureResult>;
   cancel: () => void;
+  /** The last tenth of a second or more from the microphone; missing where the browser can't listen while it records. */
+  listen?: () => { samples: Float32Array; sampleRate: number };
+}
+
+/** Hear the microphone while it records. The recording never depends on it. */
+function monitor(stream: MediaStream): { listen: NonNullable<CaptureSession['listen']>; close: () => void } | undefined {
+  let context: AudioContext | undefined;
+  try {
+    context = new AudioContext();
+    void context.resume().catch(() => undefined);
+    const analyser = context.createAnalyser();
+    // The next power of two over the time that one pitch takes to find.
+    analyser.fftSize = Math.min(32768, 2 ** Math.ceil(Math.log2(context.sampleRate * LISTEN_SECONDS)));
+    const source = context.createMediaStreamSource(stream);
+    source.connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    const { sampleRate } = context;
+    return {
+      listen: () => { analyser.getFloatTimeDomainData(samples); return { samples, sampleRate }; },
+      close: () => { source.disconnect(); void context?.close().catch(() => undefined); },
+    };
+  } catch {
+    void context?.close().catch(() => undefined);
+    return undefined;
+  }
 }
 
 /** Decode any browser-supported audio blob to mono samples. */
@@ -47,9 +76,11 @@ export async function startCapture(offsetFor: (recorderStartMs: number, inputLat
     const settings = stream.getAudioTracks()[0]?.getSettings() as MediaTrackSettings & { latency?: number } | undefined;
     offset = offsetFor(performance.now(), Number.isFinite(settings?.latency) ? settings!.latency! : 0);
   };
-  const release = () => stream.getTracks().forEach((track) => track.stop());
+  const live = monitor(stream);
+  const release = () => { live?.close(); stream.getTracks().forEach((track) => track.stop()); };
   recorder.start();
   return {
+    ...(live ? { listen: live.listen } : {}),
     cancel: () => {
       if (recorder.state !== 'inactive') recorder.stop();
       release();
