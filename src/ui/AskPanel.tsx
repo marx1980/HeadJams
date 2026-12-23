@@ -1,32 +1,37 @@
-import { useEffect, useRef, useState } from 'react';
-import { COMMAND_CHIPS, parseCommand, previewOf, runCommand, type Command, type CommandResult, type VoiceAction } from '../library/commands';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { COMMAND_CHIPS, parseCommand, previewOf, runCommand, type Command, type VoiceAction } from '../library/commands';
 import { listenOnce, recognitionConstructor, VoiceFailure, VOICE_MESSAGES, type VoiceSession } from '../platform/voice';
 import type { Project } from '../model/project';
 import { Icon } from './Icon';
-import { SuggestionSet } from './SuggestionSet';
+import { SuggestionSet, type Audition } from './SuggestionSet';
 
 /** Song › Ask (plan.md milestone D): plain-words requests answered with alternatives to hear and keep. */
-export function AskPanel({ project, onChange, onAudition, playing, voice, onAction }: {
+export function AskPanel({ project, onKeep, onAudition, playing, voice, onAction, listenFirst = false }: {
   project: Project;
-  onChange: (next: Project) => void;
-  onAudition: (preview?: Project) => void;
+  /** A kept answer, with the request it answers; `more` when another part of the request is still open. */
+  onKeep: (next: Project, label: string, more: boolean) => void;
+  onAudition: Audition;
   playing: boolean;
   /** Voice commands: recognition language and whether online recognition is allowed. */
   voice?: { lang: string; allowOnline: boolean };
   /** Play, stop, undo or record, said or typed on their own. */
   onAction?: (action: VoiceAction) => void;
+  /** Opened by its microphone: start listening at once. */
+  listenFirst?: boolean;
 }) {
   const [text, setText] = useState('');
-  const [results, setResults] = useState<{ command: Command; result: CommandResult }[] | null>(null);
+  const [commands, setCommands] = useState<readonly Command[] | null>(null);
+  // Answered for the project as it is, so a second part builds on the one just kept.
+  const results = useMemo(() => commands?.map((command) => ({ command, result: runCommand(project, command) })), [commands, project]);
   const [status, setStatus] = useState('');
   const [listening, setListening] = useState(false);
   const session = useRef<VoiceSession | undefined>(undefined);
-  useEffect(() => () => session.current?.stop(), []);
+  const inputRef = useRef<HTMLInputElement>(null);
   const ask = (request: string) => {
-    const { commands, action } = parseCommand(request);
+    const { commands: asked, action } = parseCommand(request);
     setStatus('');
-    if (action && onAction) { setResults(null); setStatus(request); onAction(action); return; }
-    setResults(commands.map((command) => ({ command, result: runCommand(project, command) })));
+    if (action && onAction) { setCommands(null); setStatus(request); onAction(action); return; }
+    setCommands(asked);
   };
   const listen = async () => {
     if (!voice) return;
@@ -46,11 +51,15 @@ export function AskPanel({ project, onChange, onAudition, playing, voice, onActi
     }
   };
   const canListen = Boolean(voice && recognitionConstructor());
+  useEffect(() => {
+    if (listenFirst && canListen) void listen();
+    else inputRef.current?.focus();
+    return () => session.current?.stop();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="ask-panel">
-      <h3>Ask</h3>
       <form className={`ask-row${canListen ? ' with-voice' : ''}`} onSubmit={(event) => { event.preventDefault(); if (text.trim()) ask(text); }}>
-        <input id="ask-input" aria-label="Ask" value={text} onChange={(event) => setText(event.target.value)} enterKeyHint="go" />
+        <input id="ask-input" ref={inputRef} aria-label="Ask" value={text} onChange={(event) => setText(event.target.value)} enterKeyHint="go" />
         {canListen && (
           <button id="ask-voice" type="button" className={listening ? 'on' : 'secondary'} aria-pressed={listening}
             aria-label={listening ? 'Stop listening' : 'Speak'} onClick={() => void listen()}>
@@ -77,7 +86,10 @@ export function AskPanel({ project, onChange, onAudition, playing, voice, onActi
                 label: option.label,
                 ...(option.detail ? { detail: option.detail } : {}),
                 preview: () => previewOf(command, option.project),
-                keep: () => { onChange(option.project); setResults(null); },
+                keep: () => {
+                  setCommands(commands!.filter((item) => item !== command));
+                  onKeep(option.project, result.label, results.some((item) => item.command !== command && 'options' in item.result));
+                },
               }))} />}
         </div>
       ))}

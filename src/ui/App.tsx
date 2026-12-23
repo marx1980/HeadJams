@@ -38,7 +38,7 @@ import { loadDone, saveDone } from '../tutorial/progress';
 import { SoundDesigner } from './SoundDesigner';
 import { SampleLibrary } from './SampleLibrary';
 import { SoundIcon, SoundPicker, TrackTitle } from './SoundPicker';
-import { SongEditor } from './CompositionEditor';
+import { SongScreen, type SongSheetId } from './SongScreen';
 import { NotesScreen, type NotesPanel } from './NotesScreen';
 import { BarsView } from './BarsView';
 import { TrackPatternTools } from './TrackPatternTools';
@@ -177,6 +177,8 @@ export function App() {
   const closeMenu = useCallback(() => setOpenMenu(null), []);
   const toggleMenu = (m: OpenMenu) => setOpenMenu((cur) => (cur === m ? null : m));
   /** The track open in the Notes screen, and its open panel. */
+  const [songEditing, setSongEditing] = useState(false);
+  const [songSheet, setSongSheet] = useState<SongSheetId>();
   const [notesOpen, setNotesOpen] = useState<{ channelId: string; panel?: NotesPanel }>();
   /** Tracks with notes that show their step grid instead of the note sketch. */
   const [stepChannels, setStepChannels] = useState<ReadonlySet<string>>(new Set());
@@ -464,11 +466,11 @@ export function App() {
     emit('play');
     if (engine.audioState !== 'running' && !await engine.resumeAudio()) flash('Audio blocked by the browser · tap Play again');
   };
-  const audition = async (preview?: Project) => {
+  const audition = async (preview?: Project, from = 0) => {
     engine.stop();
     engine.cutVoices();
     auditionRef.current = preview;
-    if (preview) await engine.start();
+    if (preview) await engine.start(from);
   };
 
   const recordMidiNote = (voiceId: string, note: RecordedMidiNote, endedAt: number) => {
@@ -751,6 +753,10 @@ export function App() {
     const rollTrack = projectRef.current.channels.find((channel) => isChordTrack(channel) === strums) ?? first;
     if (step.pianoRoll && rollTrack) openNotes(rollTrack, strums ? 'chords' : step.pianoRoll === true ? undefined : step.pianoRoll as NotesPanel);
     else if (step.view || step.menu) setNotesOpen(undefined);
+    if (step.view === 'song') {
+      setSongEditing(step.song === 'edit');
+      setSongSheet(step.song === 'edit' ? undefined : step.song);
+    }
     if (step.trackTools === 'pattern') {
       if (!openTrack) setOpenTrack(first?.id);
       setPatternTools(true);
@@ -1010,8 +1016,8 @@ export function App() {
           onOpenSong={(section) => {
             closeMenu();
             goTab('song');
-            window.setTimeout(() => document.querySelector(section === 'chords' ? '.chords-by-ear' : '.harmony-assistant')
-              ?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50);
+            setSongEditing(false);
+            setSongSheet(section);
           }}
           start={startCaptureSession}
           stop={stopCaptureSession}
@@ -1303,9 +1309,10 @@ export function App() {
         </div>
 
         <div id="pane-song" role="tabpanel" aria-labelledby="tab-song" className={`pane pane-song${view === 'song' ? ' active' : ''}`}>
-          <SongEditor project={project} onChange={(next) => { auditionRef.current = undefined; setProject(next); }}
-            onAudition={(preview) => void audition(preview)} playing={playStep !== null}
-            onPlayFrom={(bar) => void playFrom(bar)}
+          <SongScreen project={project} onChange={(next) => { auditionRef.current = undefined; setProject(next); }} onKept={(label) => flash(label, true)}
+            onAudition={(preview, from) => { if (preview || auditionRef.current) void audition(preview, from); }} playing={playStep !== null}
+            playStep={auditionRef.current ? null : playStep} onPlayFrom={(bar) => void playFrom(bar)}
+            editing={songEditing} onEditing={setSongEditing} sheet={view === 'song' ? songSheet : undefined} onSheet={setSongSheet}
             voice={{ lang: voiceLanguage(prefs.voiceLanguage, navigator.languages ?? [navigator.language]), allowOnline: prefs.voiceOnline }}
             onAction={(action) => {
               if (action === 'play') { if (!engine.playing) void togglePlay(); }

@@ -7,8 +7,8 @@ import { createRecognitionTake } from '../model/recognitionProject';
 import { createProject, addNote, setLoopBars, type Project, type SoundDef } from '../model/project';
 import type { SampleData } from '../library/sampleStorage';
 import { DEFAULT_SAMPLE_SETTINGS } from '../library/sampleProcessing';
-import { SongEditor } from '../ui/CompositionEditor';
 import { NotesScreen } from '../ui/NotesScreen';
+import { SongScreen } from '../ui/SongScreen';
 import { RecognitionPanel } from '../ui/RecognitionPanel';
 import { SampleEditor } from '../ui/SampleEditor';
 import { SoundDesigner } from '../ui/SoundDesigner';
@@ -77,10 +77,10 @@ function TargetHarness() {
       key: index, project: shown, channelId: shown.channels[0]!.id, title: null, panel,
       onPanel: () => undefined, onBar: () => undefined, onChange: () => undefined, onClose: () => undefined,
     })),
-    createElement(SongEditor, { project, onChange: () => undefined, onAudition: () => undefined, playing: false }),
-    createElement(SongEditor, {
-      project: setLoopBars(project, 4), onChange: () => undefined, onAudition: () => undefined, playing: false, onPlayFrom: () => undefined,
-    }),
+    ...([undefined, 'edit', 'tempo', 'fades', 'chords', 'harmony'] as const).map((shown) => createElement(SongScreen, {
+      key: shown ?? 'song', project: setLoopBars(project, 4), onChange: () => undefined, onAudition: () => undefined, playing: false, onPlayFrom: () => undefined,
+      editing: shown === 'edit', onEditing: () => undefined, sheet: shown === 'edit' ? undefined : shown, onSheet: () => undefined,
+    })),
     createElement(SoundDesigner, { onPreview: () => undefined, onSave: () => undefined }),
     createElement(CaptureReview, {
       project, sounds, capture: { samples: sample.samples, sampleRate: sample.sampleRate }, guess: 'melody', playStep: null,

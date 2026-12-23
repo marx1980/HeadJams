@@ -177,8 +177,10 @@ export interface ArrangementClip {
   lengthSteps: number;
   /** Song section name (Intro, Verse, Chorus…), from the song builder. */
   section?: string;
-  /** Channels left out of this clip (song builder density); they stay in the pattern. */
+  /** Channels left out of this clip (its size); they stay in the pattern. */
   mutedChannelIds?: string[];
+  /** Size of the section: Small, Medium or Big. */
+  density?: 'sparse' | 'medium' | 'full';
 }
 
 export interface ProjectEffects {
@@ -417,6 +419,11 @@ export function setSwingTemplate(p: Project, swingTemplate: SwingTemplate): Proj
 
 export function updateChannel(p: Project, id: string, patch: Partial<Channel>): Project {
   return syncCurrentPattern(p, p.channels.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+}
+
+/** Put a whole track in the place of another, under its id. */
+export function replaceChannel(p: Project, id: string, channel: Channel): Project {
+  return syncCurrentPattern(p, p.channels.map((c) => (c.id === id ? { ...channel, id } : c)));
 }
 
 export function toggleStep(p: Project, channelId: string, step: number): Project {

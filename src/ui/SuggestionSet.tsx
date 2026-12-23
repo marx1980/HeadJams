@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import type { Project } from '../model/project';
 import { Icon } from './Icon';
 
+/** Play a temporary project without saving it, from a song step; nothing stops it. */
+export type Audition = (preview?: Project, from?: number) => void;
+
 /** One alternative: a name, an optional short value (chords, notes), how to hear it and how to keep it. */
 export interface Suggestion {
   id: string;
@@ -9,6 +12,8 @@ export interface Suggestion {
   detail?: string;
   /** The project to audition (nothing saved). */
   preview: () => Project | undefined;
+  /** Song step the audition starts from. */
+  from?: (preview: Project) => number;
   keep: () => void;
   disabled?: boolean;
 }
@@ -21,7 +26,7 @@ export function SuggestionSet({ label, items, playing, onAudition, keepLabel = '
   label: string;
   items: Suggestion[];
   playing: boolean;
-  onAudition: (preview?: Project) => void;
+  onAudition: Audition;
   keepLabel?: string;
 }) {
   const [auditionId, setAuditionId] = useState('');
@@ -42,7 +47,7 @@ export function SuggestionSet({ label, items, playing, onAudition, keepLabel = '
                 const preview = item.preview();
                 if (!preview) return;
                 setAuditionId(item.id);
-                onAudition(preview);
+                onAudition(preview, item.from?.(preview));
               }}><Icon name={on ? 'stop' : 'play'} className="inline-icon" /></button>
             <button aria-label={`${keepLabel} ${item.label}`} disabled={item.disabled}
               onClick={() => { if (auditionId) { onAudition(undefined); setAuditionId(''); } item.keep(); }}>{keepLabel}</button>

@@ -295,10 +295,11 @@ export function normalizeProject(raw: string): Project | undefined {
       patterns,
       arrangement: Array.isArray(p.arrangement)
         ? p.arrangement.map((clip) => {
-          const { mutedChannelIds, section, ...rest } = clip;
+          const { mutedChannelIds, section, density, ...rest } = clip;
           return {
             ...rest,
             ...(typeof section === 'string' && section ? { section: section.slice(0, 40) } : {}),
+            ...(density === 'sparse' || density === 'medium' || density === 'full' ? { density } : {}),
             ...(Array.isArray(mutedChannelIds) ? { mutedChannelIds: mutedChannelIds.filter((id) => typeof id === 'string') } : {}),
           };
         })

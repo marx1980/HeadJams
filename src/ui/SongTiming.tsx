@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Project } from '../model/project';
+import { setBpm, type Project } from '../model/project';
 import {
   GLIDE_BARS, MAX_BPM, MIN_BPM, moveTempoChange, nextFreeTempoBar, removeTempoChange, setTempoChange, songBars,
 } from '../model/tempo';
@@ -7,28 +7,29 @@ import {
   AUTOMATION_PARAMS, automationLane, clearAutomation, laneValue, moveAutomationPoint, nextFreeAutomationBar, removeAutomationPoint,
   setAutomationPoint, startingValue, type AutomationParam,
 } from '../model/automation';
+import { BpmInput } from './BeatChips';
 import { Icon } from './Icon';
 
 const glideLabel = (bars: number) => bars === 0 ? 'At once' : bars === 1 ? 'Over 1 bar' : `Over ${bars} bars`;
 const panLabel = (value: number) => Math.abs(value) < 0.005 ? 'C' : `${value < 0 ? 'L' : 'R'}${Math.round(Math.abs(value) * 100)}`;
 const valueLabel = (param: AutomationParam, value: number) => param === 'volume' ? `${Math.round(value * 100)}%` : panLabel(value);
 
-/** Song › Play from: start the song (or loop) at any bar; while playing, jumps there. */
+/** Song › Edit sections › Play from: start the song (or loop) at any bar; while playing, jumps there. */
 export function PlayFrom({ project, onPlayFrom }: { project: Project; onPlayFrom: (bar: number) => void }) {
   const bars = songBars(project);
   const [bar, setBar] = useState(0);
   if (bars < 2) return null;
   const from = Math.min(bar, bars - 1);
   return (
-    <div className="play-from">
-      <label>Play from
-        <select id="play-from" value={from} onChange={(event) => setBar(Number(event.target.value))}>
+    <div className="song-row"><strong>Play from</strong>
+      <div className="play-from">
+        <select id="play-from" aria-label="Play from" value={from} onChange={(event) => setBar(Number(event.target.value))}>
           {Array.from({ length: bars }, (_, index) => <option key={index} value={index}>Bar {index + 1}</option>)}
         </select>
-      </label>
-      <button id="play-from-btn" aria-label={`Play from bar ${from + 1}`} onClick={() => onPlayFrom(from)}>
-        <Icon name="play" className="inline-icon" /> Play
-      </button>
+        <button id="play-from-btn" className="secondary" aria-label={`Play from bar ${from + 1}`} onClick={() => onPlayFrom(from)}>
+          <Icon name="play" className="inline-icon" /> Play
+        </button>
+      </div>
     </div>
   );
 }
@@ -36,13 +37,12 @@ export function PlayFrom({ project, onPlayFrom }: { project: Project; onPlayFrom
 /** Song › Tempo: the starting tempo, then changes at bars, at once or gliding. */
 export function TempoMap({ project, onChange }: { project: Project; onChange: (next: Project) => void }) {
   const bars = songBars(project);
-  if (bars < 2) return null;
   const changes = (project.tempoChanges ?? []).filter((change) => change.bar < bars);
   const free = nextFreeTempoBar(project);
   return (
-    <section className="song-tempo bass-assistant" aria-label="Tempo">
-      <h3>Tempo</h3>
-      <div className="timing-row timing-start"><span>Bar 1</span><span>{project.bpm} BPM</span></div>
+    <div className="song-tempo">
+      <div className="timing-row timing-start"><span>Bar 1</span>
+        <BpmInput id="song-bpm" bpm={project.bpm} onChange={(bpm) => onChange(setBpm(project, bpm))} /><span>BPM</span></div>
       {changes.map((change) => (
         <div className="timing-row tempo-change" key={change.bar}>
           <select aria-label={`Bar of tempo change at bar ${change.bar + 1}`} value={change.bar}
@@ -65,7 +65,7 @@ export function TempoMap({ project, onChange }: { project: Project; onChange: (n
         onClick={() => { if (free !== undefined) onChange(setTempoChange(project, free, project.tempoChanges?.at(-1)?.bpm ?? project.bpm)); }}>
         <Icon name="add" className="inline-icon" /> Tempo change
       </button>
-    </section>
+    </div>
   );
 }
 
@@ -93,7 +93,7 @@ function LaneSketch({ project, channelId, param }: { project: Project; channelId
   );
 }
 
-/** Song › Automation: a track's volume or pan changing over the song. */
+/** Song › Fades: a track's volume or pan changing over the song. */
 export function Automation({ project, onChange }: { project: Project; onChange: (next: Project) => void }) {
   const [channelChoice, setChannelChoice] = useState('');
   const [param, setParam] = useState<AutomationParam>('volume');
@@ -105,8 +105,7 @@ export function Automation({ project, onChange }: { project: Project; onChange: 
   const free = nextFreeAutomationBar(project, channel.id, param);
   const barName = (bar: number) => bar >= bars ? 'End' : `Bar ${bar + 1}`;
   return (
-    <section className="song-automation bass-assistant" aria-label="Automation">
-      <h3>Automation</h3>
+    <div className="song-automation">
       <div className="automation-target">
         <label>Track
           <select id="automation-track" value={channel.id} onChange={(event) => setChannelChoice(event.target.value)}>
@@ -148,6 +147,6 @@ export function Automation({ project, onChange }: { project: Project; onChange: 
           }}><Icon name="add" className="inline-icon" /> Point</button>
         <button className="secondary" disabled={!lane} onClick={() => onChange(clearAutomation(project, channel.id, param))}>Clear</button>
       </div>
-    </section>
+    </div>
   );
 }

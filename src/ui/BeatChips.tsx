@@ -8,10 +8,10 @@ export type BarsShown = 1 | 2 | 4 | 'all';
 export type BeatView = 'tracks' | 'bars';
 
 /** Tempo field: takes effect while typing once the number is in range, so 120 can be typed digit by digit. */
-function BpmInput({ bpm, onChange }: { bpm: number; onChange: (bpm: number) => void }) {
+export function BpmInput({ id = 'bpm-input', bpm, onChange }: { id?: string; bpm: number; onChange: (bpm: number) => void }) {
   const [draft, setDraft] = useState<string>();
   return (
-    <input id="bpm-input" type="number" inputMode="numeric" min={40} max={200} aria-label="BPM" value={draft ?? bpm}
+    <input id={id} type="number" inputMode="numeric" min={40} max={200} aria-label="BPM" value={draft ?? bpm}
       onChange={(event) => {
         const value = Number(event.target.value);
         setDraft(event.target.value);
