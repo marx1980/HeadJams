@@ -146,11 +146,11 @@ const CHORD_SUFFIXES: Record<ChordQuality, string> = {
   minor7: 'm7',
 };
 
-const PITCH_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+export const NOTE_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
 
 export function formatChordSymbol(root: Pitch, quality: ChordQuality, articulation: ChordArticulation = 'sustained'): string {
   const pitchClass = ((Math.round(root) % 12) + 12) % 12;
-  return `${PITCH_NAMES[pitchClass]}${articulation === 'power' ? '5' : CHORD_SUFFIXES[quality]}`;
+  return `${NOTE_NAMES[pitchClass]}${articulation === 'power' ? '5' : CHORD_SUFFIXES[quality]}`;
 }
 
 export function pitchToFrequency(pitch: Pitch): number {
@@ -182,3 +182,6 @@ export function parseChordSymbol(text: string): { root: Pitch; quality: ChordQua
   }
   return undefined;
 }
+
+/** MIDI pitch as a note name: 60 → C4. */
+export const noteName = (midi: number) => `${NOTE_NAMES[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`;

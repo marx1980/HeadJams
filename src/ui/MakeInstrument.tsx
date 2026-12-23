@@ -3,11 +3,9 @@ import type { SoundDef } from '../model/project';
 import type { SampleData } from '../library/sampleStorage';
 import { recognizePitch } from '../library/pitchRecognition';
 import { rootFromNotes, type PersonalSample, type RecordedChord } from '../model/personalInstrument';
-import { parseChordSymbol } from '../model/music';
+import { noteName, parseChordSymbol } from '../model/music';
 import { Icon } from './Icon';
 
-const NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
-const noteName = (midi: number) => `${NAMES[midi % 12]}${Math.floor(midi / 12) - 1}`;
 
 /** Make an instrument from saved samples (expansion.md E6): pick samples, check their notes, name it. */
 export function MakeInstrument({ sounds, samples, onMake, onMakeChords }: {

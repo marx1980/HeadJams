@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Project } from '../model/project';
 import { createRecognitionTake, SOUND_FOR_CLASS, type ApplyRecognitionOptions } from '../model/recognitionProject';
 import { soundForClass } from '../model/hearAs';
+import { noteName } from '../model/music';
 import { correctRecognitionPitches } from '../model/recognitionProject';
 import { applyPerformanceMode, PERFORMANCE_MODES, type PerformanceMode } from '../model/performanceModes';
 import { quantiseRecognitionEvents, quantiseTime } from '../library/quantisation';
@@ -350,7 +351,7 @@ export function RecognitionPanel({
             onChange={(event) => setActiveTakeId(event.target.value)}>
             {project.recognitionTakes.map((take) => (
               <option key={take.id} value={take.id}>
-                {take.mode} · {take.sourceSampleId} · {new Date(take.createdAt).toLocaleString()}
+                {take.label ?? MODES.find((item) => item.value === take.mode)?.label} · {new Date(take.createdAt).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}
               </option>
             ))}
           </select>
@@ -373,10 +374,7 @@ export function RecognitionPanel({
               </button>
             ))}
           </div>
-          <p>
-            {activeTake.originalEvents.length} {activeTake.mode === 'beat' ? 'percussion events' : 'notes'} ·
-            {' '}<strong>{activeTake.modelId} v{activeTake.modelVersion}</strong>
-          </p>
+          <p>{activeTake.originalEvents.length} {activeTake.mode === 'beat' ? 'hits' : 'notes'}</p>
           {activeTake.detectedBpm && (
             <div className="row">
               <span>Detected {activeTake.detectedBpm} BPM</span>
@@ -391,19 +389,19 @@ export function RecognitionPanel({
             <button className="secondary" onClick={restoreDetected}>Restore detected result</button>
             <button className="secondary" onClick={() => onApply(activeTake, { discardEdits: true })}>Reset track</button>
           </div>
-          {activeTake.mode === 'beat' && activeTake.quantisedEvents.map((event) => 'type' in event ? (
+          {activeTake.mode === 'beat' && activeTake.quantisedEvents.map((event, index) => 'type' in event ? (
             <label className="recognition-event" key={event.id}>
-              {event.id} · {event.startSeconds.toFixed(2)}s
-              <select aria-label={`Classify ${event.id}`} value={event.type}
+              {index + 1} · {event.startSeconds.toFixed(2)} s
+              <select aria-label={`Drum for hit ${index + 1}`} value={event.type}
                 onChange={(change) => reclassify(event.id, change.target.value as PercussionClass)}>
                 {PERCUSSION_CLASSES.map((item) => <option key={item} value={item}>{item}</option>)}
               </select>
-              <select aria-label={`Sound for ${event.id}`}
+              <select aria-label={`Sound for hit ${index + 1}`}
                 value={event.assignedSoundId ?? (activeTake ? soundForClass(activeTake, event.type) : SOUND_FOR_CLASS[event.type])}
                 onChange={(change) => assignSound(event.id, change.target.value)}>
                 {recordedFirst(sounds).map((sound) => <option key={sound.id} value={sound.id}>{sound.name}</option>)}
               </select>
-              {event.confidence !== undefined && <span>{Math.round(event.confidence * 100)}% confidence</span>}
+              {event.confidence !== undefined && <span>{Math.round(event.confidence * 100)}% sure</span>}
               <button className="secondary" onClick={() => quantiseEventStart(event.id, event.startSeconds)}>Quantise</button>
             </label>
           ) : null)}
@@ -417,20 +415,19 @@ export function RecognitionPanel({
                 </button>
                 <button className="secondary" onClick={() => transpose(12)}>Octave up</button>
               </div>
-              {activeTake.quantisedEvents.map((event) => 'pitch' in event ? (
+              {activeTake.quantisedEvents.map((event, index) => 'pitch' in event ? (
                 <div className="recognition-event" key={event.id}>
-                  <span>{event.id} · raw {event.rawPitch?.toFixed(1) ?? event.pitch} · {Math.round(event.confidence * 100)}% confidence
-                    {event.pitchBend?.length ? ` · ${event.pitchBend.length} bend points` : ''}</span>
+                  <span>{index + 1} · <strong>{noteName(event.pitch)}</strong> · {Math.round(event.confidence * 100)}% sure</span>
                   <label>Pitch
-                    <input aria-label={`Pitch for ${event.id}`} type="number" min={0} max={127} value={event.pitch}
+                    <input aria-label={`Pitch of note ${index + 1}`} type="number" min={0} max={127} value={event.pitch}
                       onChange={(change) => correctOne(event, Number(change.target.value))} />
                   </label>
                   <label>Start (s)
-                    <input aria-label={`Start time for ${event.id}`} type="number" min={0} step={0.01} value={event.startSeconds}
+                    <input aria-label={`Start of note ${index + 1}`} type="number" min={0} step={0.01} value={Number(event.startSeconds.toFixed(2))}
                       onChange={(change) => editNote(event.id, 'startSeconds', Number(change.target.value))} />
                   </label>
                   <label>Length (s)
-                    <input aria-label={`Duration for ${event.id}`} type="number" min={0.05} step={0.01} value={event.durationSeconds}
+                    <input aria-label={`Length of note ${index + 1}`} type="number" min={0.05} step={0.01} value={Number(event.durationSeconds.toFixed(2))}
                       onChange={(change) => editNote(event.id, 'durationSeconds', Number(change.target.value))} />
                   </label>
                   <button className="secondary" onClick={() => quantiseOne(event)}>Quantise</button>

@@ -79,6 +79,18 @@ export function TutorialMenu({ tab, done, onPick, onResetProgress, onClose }: {
   );
 }
 
+/** Scroll `el` into the part of the screen between the header and the tutorial panel. */
+function revealAbove(el: HTMLElement, panel: HTMLElement) {
+  if (el.closest('.bar')) return; // the header is always on screen
+  const behavior = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+  if (el.closest('.header-tile')) { el.scrollIntoView?.({ block: 'center', behavior }); return; }
+  const top = Math.max(0, document.querySelector('.bar')?.getBoundingClientRect().bottom ?? 0);
+  const space = panel.getBoundingClientRect().top - top;
+  const box = el.getBoundingClientRect();
+  if (box.top >= top && box.bottom <= top + space) return;
+  window.scrollBy?.({ top: box.top - top - Math.max(8, (space - box.height) / 2), behavior });
+}
+
 export function TutorialOverlay({ tutorial, state, onExit, onStep, onComplete }: {
   tutorial: T; state: TutorialState; onExit: () => void; onStep: (step: TutorialStep) => void; onComplete: (t: T) => void;
 }) {
@@ -128,9 +140,19 @@ export function TutorialOverlay({ tutorial, state, onExit, onStep, onComplete }:
     return () => els.forEach((e) => e.classList.remove('tut-highlight'));
   });
 
+  // Each step starts with its control in view, between the header and this panel.
+  useEffect(() => {
+    if (finished || !step.target) return;
+    const timer = window.setTimeout(() => {
+      const el = document.querySelector<HTMLElement>(step.target!);
+      if (el && dialogRef.current) revealAbove(el, dialogRef.current);
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [step, finished]);
+
   const showMe = () => {
     const el = step.target ? document.querySelector<HTMLElement>(step.target) : null;
-    el?.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    if (el && dialogRef.current) revealAbove(el, dialogRef.current);
     el?.classList.add('tut-show');
     window.setTimeout(() => el?.classList.remove('tut-show'), 1800);
   };

@@ -6,7 +6,7 @@ import {
 } from '../model/project';
 import type { NoteEvent } from '../model/project';
 import {
-  CHORD_ARTICULATIONS, CHORD_QUALITIES, chordPitches, formatChordSymbol, isPitchInScale, SCALES,
+  CHORD_ARTICULATIONS, CHORD_QUALITIES, chordPitches, formatChordSymbol, isPitchInScale, NOTE_NAMES, noteName, SCALES,
   scalePitches, snapPitchToScale, type ChordArticulation, type ChordQuality,
 } from '../model/music';
 import { findSound } from '../library/sounds';
@@ -38,11 +38,12 @@ import { AskPanel } from './AskPanel';
 import type { VoiceAction } from '../library/commands';
 import { ChordRowEditor } from './ChordRowEditor';
 
-const NOTE_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
 const CHORDS = ['major', 'minor', 'diminished', 'sus2', 'sus4'] as const;
 /** Default piano-roll range C3–B5; it widens to whole octaves around the track's notes (low hums and bass sit below C3). */
 const LOW_PITCH = 48;
 const PITCH_COUNT = 36;
+/** Bars the piano roll shows at once. */
+const ROLL_BARS = 4;
 
 export function PianoRoll({ project, onChange, channelId, onKeyboardNavigate }: {
   project: Project;
@@ -81,7 +82,25 @@ export function PianoRoll({ project, onChange, channelId, onKeyboardNavigate }: 
   const guitarChordMode = channel ? findSound(project, channel.soundId)?.playbackMode === 'chord' : false;
   const scale = SCALES.find((item) => item.id === project.scaleId) ?? SCALES[0];
   const steps = totalSteps(project);
-  const activeFocusedStep = Math.min(focusedCell.step, steps - 1);
+  // Long loops show four bars at a time, so the roll stays quick and the notes stay readable.
+  const [page, setPage] = useState(0);
+  const pageSteps = ROLL_BARS * project.noteLength;
+  const pages = Math.ceil(steps / pageSteps);
+  const firstStep = Math.min(page, pages - 1) * pageSteps;
+  const shownSteps = Math.min(pageSteps, steps - firstStep);
+  const activeFocusedStep = Math.max(firstStep, Math.min(focusedCell.step, firstStep + shownSteps - 1));
+  /** Notes sounding through a step after the one they start on, by "step:pitch"; a new note there cuts them. */
+  const held = useMemo(() => {
+    const cells = new Map<string, { note: NoteEvent; end: boolean }>();
+    const starts = new Set((channel?.notes ?? []).map((note) => `${note.step}:${note.pitch}`));
+    for (const note of channel?.notes ?? []) {
+      const last = Math.min(steps, note.step + Math.round(note.durationSteps)) - 1;
+      for (let step = note.step + 1; step <= last && !starts.has(`${step}:${note.pitch}`); step++) {
+        cells.set(`${step}:${note.pitch}`, { note, end: step === last || starts.has(`${step + 1}:${note.pitch}`) });
+      }
+    }
+    return cells;
+  }, [channel?.notes, steps]);
   const scaleRoots = useMemo(() => scalePitches(lowPitch + project.scaleRoot, scale, Math.ceil(pitchCount / 12) + 1).filter((pitch) => pitch >= lowPitch && pitch < lowPitch + pitchCount), [project.scaleRoot, scale, lowPitch, pitchCount]);
   const activeChordRoot = scaleRoots.includes(chordRoot) ? chordRoot : (scaleRoots[0] ?? 60);
   const activeGuitarStep = Math.min(guitarStep, steps - 1);
@@ -100,7 +119,7 @@ export function PianoRoll({ project, onChange, channelId, onKeyboardNavigate }: 
 
   const addPianoNote = (step: number, pitch: number) => {
     if (!channel) return;
-    const existing = channel.notes?.find((note) => note.step === step && note.pitch === pitch);
+    const existing = channel.notes?.find((note) => note.step === step && note.pitch === pitch) ?? held.get(`${step}:${pitch}`)?.note;
     if (existing) {
       onChange(removeNote(project, channel.id, existing.id));
       return;
@@ -133,7 +152,7 @@ export function PianoRoll({ project, onChange, channelId, onKeyboardNavigate }: 
     if (!offset) return;
     event.preventDefault();
     onKeyboardNavigate?.();
-    const nextStep = Math.max(0, Math.min(steps - 1, step + offset[0]));
+    const nextStep = Math.max(firstStep, Math.min(firstStep + shownSteps - 1, step + offset[0]));
     const nextPitch = Math.max(lowPitch, Math.min(lowPitch + pitchCount - 1, pitch + offset[1]));
     setFocusedCell({ step: nextStep, pitch: nextPitch });
     event.currentTarget.closest('.piano-roll')
@@ -194,12 +213,23 @@ export function PianoRoll({ project, onChange, channelId, onKeyboardNavigate }: 
             onClick={() => onChange(scaleChannelNoteDurations(project, channel.id, 2))}>2× duration</button>
         </details>
       )}
+      {channel && pages > 1 && (
+        <div className="bar-pager piano-roll-pager" role="group" aria-label="Bars shown">
+          <button className="secondary" aria-label="Previous bars" disabled={firstStep === 0}
+            onClick={() => setPage(firstStep / pageSteps - 1)}><Icon name="back" className="inline-icon" /></button>
+          <span>Bars {firstStep / project.noteLength + 1}–{(firstStep + shownSteps) / project.noteLength}/{project.loopBars}</span>
+          <button className="secondary" aria-label="Next bars" disabled={firstStep + shownSteps >= steps}
+            onClick={() => setPage(firstStep / pageSteps + 1)}><Icon name="forward" className="inline-icon" /></button>
+        </div>
+      )}
       {channel ? (
         <div className="piano-roll" ref={rollRef} role="grid" aria-label={`${channel.name} piano roll`}>
           {pitches.map((pitch) => (
-            <div className="piano-row" role="row" key={pitch} style={{ gridTemplateColumns: `44px repeat(${steps}, minmax(22px, 1fr))` }}>
-              <span className="pitch-label">{NOTE_NAMES[pitch % 12]}{Math.floor(pitch / 12) - 1}</span>
-              {Array.from({ length: steps }, (_, step) => {
+            <div className="piano-row" role="row" key={pitch} style={{ gridTemplateColumns: `44px repeat(${shownSteps}, minmax(22px, 1fr))` }}>
+              <span className="pitch-label">{noteName(pitch)}</span>
+              {Array.from({ length: shownSteps }, (_, offset) => {
+                const step = firstStep + offset;
+                const heldNote = held.get(`${step}:${pitch}`);
                 const activeNote = channel.notes?.find((note) => note.step === step && note.pitch === pitch);
                 const inScale = isPitchInScale(pitch, project.scaleRoot, scale);
                 const confidence = activeNote?.confidence;
@@ -210,13 +240,13 @@ export function PianoRoll({ project, onChange, channelId, onKeyboardNavigate }: 
                 ].filter(Boolean).join(', ');
                 return (
                   <button key={step} role="gridcell"
-                    aria-label={`${NOTE_NAMES[pitch % 12]}${Math.floor(pitch / 12) - 1}, step ${step + 1}${noteDetails ? `, ${noteDetails}` : ''}`}
+                    aria-label={`${noteName(pitch)}, step ${step + 1}${heldNote ? ', held' : ''}${noteDetails ? `, ${noteDetails}` : ''}`}
                     data-step={step} data-pitch={pitch}
                     tabIndex={activeFocusedStep === step && focusedCell.pitch === pitch ? 0 : -1}
-                    aria-pressed={Boolean(activeNote)}
-                    title={activeNote ? `Remove note${noteDetails ? ` · ${noteDetails}` : ''}` : 'Add note'}
-                    className={`piano-cell${inScale ? ' scale-note' : ''}${activeNote ? ' note-on' : ''}${confidence !== undefined && confidence < 0.7 ? ' low-confidence' : ''}${activeNote?.pitchBend?.length ? ' has-pitch-bend' : ''}`}
-                    id={pitch === pitches[0] && step === 0 ? 'piano-roll-cell' : undefined}
+                    aria-pressed={Boolean(activeNote || heldNote)}
+                    title={activeNote || heldNote ? `Remove note${noteDetails ? ` · ${noteDetails}` : ''}` : 'Add note'}
+                    className={`piano-cell${inScale ? ' scale-note' : ''}${activeNote ? ' note-on' : heldNote ? ` note-held${heldNote.end ? ' note-end' : ''}` : ''}${confidence !== undefined && confidence < 0.7 ? ' low-confidence' : ''}${activeNote?.pitchBend?.length ? ' has-pitch-bend' : ''}`}
+                    id={pitch === pitches[0] && offset === 0 ? 'piano-roll-cell' : undefined}
                     onClick={() => addPianoNote(step, pitch)}
                     onKeyDown={(event) => movePianoFocus(event, step, pitch)}>
                     {confidence !== undefined && confidence < 0.7 ? <Icon name="warning" className="confidence-indicator" /> : null}
@@ -236,7 +266,7 @@ export function PianoRoll({ project, onChange, channelId, onKeyboardNavigate }: 
           <label>Chord root
             <select aria-label="Guitar chord root" value={guitarRoot} onChange={(event) => setGuitarRoot(Number(event.target.value))}>
               {Array.from({ length: 25 }, (_, index) => 48 + index).map((pitch) => (
-                <option key={pitch} value={pitch}>{NOTE_NAMES[pitch % 12]}{Math.floor(pitch / 12) - 1}</option>
+                <option key={pitch} value={pitch}>{noteName(pitch)}</option>
               ))}
             </select>
           </label>
@@ -274,7 +304,7 @@ export function PianoRoll({ project, onChange, channelId, onKeyboardNavigate }: 
           <strong>Chord assist</strong>
           <label>Root note
             <select value={activeChordRoot} onChange={(event) => setChordRoot(Number(event.target.value))}>
-              {scaleRoots.map((pitch) => <option key={pitch} value={pitch}>{NOTE_NAMES[pitch % 12]}{Math.floor(pitch / 12) - 1}</option>)}
+              {scaleRoots.map((pitch) => <option key={pitch} value={pitch}>{noteName(pitch)}</option>)}
             </select>
           </label>
           <label>Chord

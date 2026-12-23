@@ -285,7 +285,7 @@ export const TUTORIALS: Tutorial[] = [
     summary: 'Fix pitch and timing, quantise, and reclassify drums.', features: ['recognition-edit'], doneMessage: 'The original audio is kept as a muted track.',
     steps: [
       { text: 'Change timing or pitch correction, or edit an event to refine the recognized take.', view: 'library', target: '[aria-label="Quantisation strength"]', fallback: 'Recognize a recording first to edit its events.', done: (s) => s.events.has('recognition-edited') },
-      info('Use Pitch correction for melodies, or change Classify/Sound on drum events.', { target: '.recognition-results' }),
+      info('Use Pitch correction for melodies, or change the drum and its sound for each hit.', { target: '.recognition-results' }),
       info('Low-confidence events are marked; review them by ear. Restore returns to the original result.', { target: '.recognition-results' }),
     ],
   },
