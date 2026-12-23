@@ -2,7 +2,7 @@ import type { ChordArticulation, ChordQuality } from './music';
 import type { RecognitionTake } from './recognition';
 
 export type NoteLength = 4 | 8 | 16;
-export type LoopBars = 1 | 2 | 4;
+export type LoopBars = 1 | 2 | 4 | 8 | 16 | 32;
 export type Wave = 'sine' | 'square' | 'saw' | 'triangle' | 'noise';
 export const SWING_TEMPLATES = [
   { id: 'straight', label: 'Straight', amount: 0 },
@@ -220,7 +220,7 @@ export interface Project {
 }
 
 export const NOTE_LENGTHS: NoteLength[] = [4, 8, 16];
-export const LOOP_BARS: LoopBars[] = [1, 2, 4];
+export const LOOP_BARS: LoopBars[] = [1, 2, 4, 8, 16, 32];
 /** Measured in H4: 12 busy channels (sampled piano triads in 16ths, bass, strings, strummed guitar, a kit) schedule with ≥97 ms to spare at 6× CPU throttling. */
 export const MAX_CHANNELS = 12;
 export const MAX_PITCH = 127;
@@ -623,7 +623,10 @@ export function addPattern(p: Project, name = 'Pattern'): Project {
 export function selectPattern(p: Project, patternId: string): Project {
   const current = syncCurrentPattern(p, p.channels);
   const selected = current.patterns.find((pattern) => pattern.id === patternId);
-  return selected ? { ...current, currentPatternId: selected.id, channels: copyChannels(selected.channels) } : p;
+  if (!selected) return p;
+  // Patterns can have different lengths; the grid follows the one being edited.
+  const loopBars = LOOP_BARS.find((bars) => bars * current.noteLength === selected.lengthSteps) ?? current.loopBars;
+  return { ...current, loopBars, currentPatternId: selected.id, channels: copyChannels(selected.channels) };
 }
 
 export function renamePattern(p: Project, patternId: string, name: string): Project {
@@ -697,7 +700,7 @@ export function addSampleSound(p: Project, name: string, sampleId: string, tags:
     tags,
     assetSource: 'user-sample',
     assetAttribution: 'User-provided audio',
-    assetLicense: 'Not verified by MusicMaker',
+    assetLicense: 'Not verified by HeadJams',
   };
   return { ...p, customSounds: [...p.customSounds, sound] };
 }

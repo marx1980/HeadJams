@@ -31,7 +31,7 @@ import { hearTakeAs } from '../model/hearAs';
 import { refreshChordRows } from '../model/chordRow';
 import { applyRhythm } from '../model/rhythmUse';
 import { addPersonalInstrument, addRecordedChords, personalAudio, personalManifest } from '../model/personalInstrument';
-import { applyRecognitionTake, createRecognitionTake, rebaseRecognitionTakeForTempo, removeRecognitionTake } from '../model/recognitionProject';
+import { applyRecognitionTake, createRecognitionTake, rebaseRecognitionTakeForTempo, removeRecognitionTake, takeBars } from '../model/recognitionProject';
 import type { RecognitionTake } from '../model/recognition';
 import { countNotes, TUTORIALS, type Tutorial, type TutorialStep, type View } from '../tutorial/tutorials';
 import { TutorialMenu, TutorialOverlay } from './Tutorial';
@@ -48,7 +48,7 @@ import { insertLosesHit, insertStep, removeStep } from '../model/stepEdit';
 import type { TapMode } from './TrackPatternTools';
 import { GridLayoutControls, type BarsShown, type GridLayout } from './GridLayoutControls';
 import { confineTakeToBar, shiftTakeStart } from '../model/takeStart';
-import { barPreview } from '../model/bars';
+import { barPreview, MAX_BARS } from '../model/bars';
 import { OfflineInstruments } from './OfflineInstruments';
 import { voiceLanguage } from '../platform/voice';
 import { decodeSong, songLink, songPayload } from '../model/songLink';
@@ -146,7 +146,7 @@ export function App() {
   const [barsChoice, setBarsChoice] = useState<BarsShown | undefined>(() => {
     try {
       const saved = localStorage.getItem(BARS_SHOWN_KEY);
-      return saved === '1' ? 1 : saved === '2' ? 2 : saved === 'all' ? 'all' : undefined;
+      return saved === '1' ? 1 : saved === '2' ? 2 : saved === '4' ? 4 : saved === 'all' ? 'all' : undefined;
     } catch { return undefined; }
   });
   const pickGridLayout = (next: GridLayout) => {
@@ -159,7 +159,7 @@ export function App() {
   };
   // Stacked bars: every bar on wide screens, one at a time on phones, unless the choice says otherwise. Row shows them all in a line.
   const perPage = gridLayout === 'row' || project.loopBars < 2 ? project.loopBars
-    : barsChoice === undefined ? (narrow ? 1 : project.loopBars)
+    : barsChoice === undefined ? (narrow ? 1 : Math.min(4, project.loopBars))
       : barsChoice === 'all' ? project.loopBars : Math.min(barsChoice, project.loopBars);
   const pageStart = Math.floor(Math.min(viewBar, project.loopBars - 1) / perPage) * perPage;
   const shownBars = perPage < project.loopBars ? Array.from({ length: perPage }, (_, index) => pageStart + index) : undefined;
@@ -680,7 +680,7 @@ export function App() {
     setProject(updated);
     emit('capture');
     closeMenu();
-    flash(`${label} added`, true);
+    flash(takeBars(withSound, take) > MAX_BARS ? `${label} added · first ${MAX_BARS} bars` : `${label} added`, true);
   };
   const flash = (m: string, undoable = false) => {
     window.clearTimeout(toastTimerRef.current);
@@ -863,7 +863,7 @@ export function App() {
                   void clearAllSamples().then(() => flash('Saved samples cleared'), () => flash('Could not clear samples'));
                 }}>Clear saved samples</button>
                 <button className="secondary" onClick={() => {
-                  if (!window.confirm('Reset MusicMaker? This deletes your saved project, settings and progress.')) return;
+                  if (!window.confirm('Reset HeadJams? This deletes your saved project, settings and progress.')) return;
                   void clearAllSamples().catch(() => undefined).then(() => clearProjectLibrary()).finally(() => { clearAppData(); window.location.reload(); });
                 }}>Reset all app data</button>
               </HeaderTile>
@@ -1237,7 +1237,8 @@ export function App() {
             return false;
           }
           setProject(updated);
-          flash(`${take.mode === 'beat' ? 'Percussion' : take.mode === 'bass' ? 'Bass' : 'Melody'} track updated ✓`, true);
+          const kind = take.mode === 'beat' ? 'Percussion' : take.mode === 'bass' ? 'Bass' : 'Melody';
+          flash(`${kind} track updated ✓${takeBars(project, take) > MAX_BARS ? ` · first ${MAX_BARS} bars` : ''}`, true);
           return true;
         }}
         onRecognitionBpmChange={(bpm, take) => {

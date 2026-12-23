@@ -61,7 +61,7 @@ describe('instrument registry', () => {
     });
     expect(guitar?.sound).toMatchObject({
       assetSource: 'procedural',
-      assetAttribution: 'MusicMaker procedural synthesizer',
+      assetAttribution: 'HeadJams procedural synthesizer',
       assetLicense: 'Original procedural synthesis; no third-party audio asset',
     });
     expect(registry.find((entry) => entry.id === 'lead-1')?.sound.category).toBe('Synths');

@@ -28,7 +28,7 @@ describe('preferences', () => {
     const s = memoryStorage({ 'musicmaker.preferences': JSON.stringify({ recordingOffsetMs: 9000 }) });
     expect(loadPreferences(s).recordingOffsetMs).toBe(500);
   });
-  it('clears only MusicMaker keys', () => {
+  it('clears only HeadJams keys', () => {
     const s = memoryStorage({ 'musicmaker.theme': 'x', other: 'keep' });
     clearAppData(s);
     expect(s.getItem('musicmaker.theme')).toBeNull();

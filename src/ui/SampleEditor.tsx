@@ -4,7 +4,7 @@ import {
   DEFAULT_SAMPLE_SETTINGS, detectSampleBpm, detectSamplePitch, normalizeSampleSettings,
   detectSampleTrim, processSample, type SampleProcessingSettings,
 } from '../library/sampleProcessing';
-import type { SoundDef } from '../model/project';
+import { LOOP_BARS, type SoundDef } from '../model/project';
 import { Icon } from './Icon';
 
 interface DraftSample {
@@ -361,7 +361,7 @@ export function SampleEditor({
         <label>Record length
           <select aria-label="Recording loop length" value={recordBars} disabled={recording || countingIn}
             onChange={(event) => setRecordBars(Number(event.target.value))}>
-            {[1, 2, 4].map((bars) => <option key={bars} value={bars}>{bars} bar{bars === 1 ? '' : 's'}</option>)}
+            {LOOP_BARS.map((bars) => <option key={bars} value={bars}>{bars} bar{bars === 1 ? '' : 's'}</option>)}
           </select>
         </label>
         <label className="check-label">

@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { addChannel, createProject, setLoopBars, toggleLaneStep, updateChannel, type Project } from './project';
+import {
+  addArrangementClip, addChannel, addPattern, createProject, selectPattern, setLoopBars, toggleLaneStep, totalSteps, updateChannel, type Project,
+} from './project';
+import { compileStep } from '../audio/performance';
 import { addKitChannel, findDrumKit } from '../library/drumKits';
 import { hearTakeAs } from './hearAs';
-import { applyRecognitionTake, createRecognitionTake, removeRecognitionTake } from './recognitionProject';
+import { applyRecognitionTake, createRecognitionTake, removeRecognitionTake, takeBars } from './recognitionProject';
 import type { RecognitionResult, RecognitionTake } from './recognition';
 import { loadProject, saveProject } from './storage';
 
@@ -107,8 +110,8 @@ describe('grid edits survive recognition corrections', () => {
     const reclassified = { ...take, quantisedEvents: take.quantisedEvents.map((e) => e.id === 's1' ? { ...e, type: 'clap' as const } : e) };
     const after = applyRecognitionTake(project, reclassified)!;
     const names = after.channels.map((channel) => channel.name);
-    expect(names).toContain('Recognized Clap');
-    expect(names).not.toContain('Recognized Snare');
+    expect(names).toContain('Clap');
+    expect(names).not.toContain('Snare');
   });
 
   it('can re-apply a correction when all channels are in use', () => {
@@ -133,6 +136,68 @@ describe('recording never shrinks the project', () => {
     const { project: after } = setup(melody([note('a', 60, 0)]), project);
     expect(after.loopBars).toBe(4);
     expect(after.channels[0].steps[60]).toBe(true);
+  });
+});
+
+describe('long takes play in full', () => {
+  const long = (seconds: number) => melody(Array.from({ length: Math.round(seconds / 0.5) }, (_, i) => note(`n${i}`, 60 + (i % 8), i * 0.5)));
+
+  it('grows the loop past four bars, so every note of a long hum is played', () => {
+    const { project } = setup(long(16)); // 32 notes over 8 bars at 120 BPM
+    expect(project.loopBars).toBe(8);
+    const played = Array.from({ length: totalSteps(project) }, (_, step) => compileStep(project, step, (n) => n * 0.125)
+      .filter((voice) => voice.kind === 'pitched').length).reduce((a, b) => a + b, 0);
+    expect(played).toBe(32);
+  });
+
+  it('repeats the beat, notes and chords that were already looping under the hum', () => {
+    let project = createProject();
+    project = updateChannel(project, 'ch1', { steps: project.channels[0].steps.map((_, i) => i % 8 === 0) });
+    project = addChannel(project, 'Bass', 'bass-1');
+    project = updateChannel(project, 'ch2', { notes: [{ id: 'b', step: 2, pitch: 40, durationSteps: 2 }] });
+    const { project: after } = setup(long(8), project);
+    expect(after.loopBars).toBe(4);
+    expect(after.channels[0].steps.flatMap((on, i) => on ? [i] : [])).toEqual([0, 8, 16, 24, 32, 40, 48, 56]);
+    expect(after.channels[1].notes.map((item) => item.step)).toEqual([2, 18, 34, 50]);
+  });
+
+  it('keeps a long beatbox take in order instead of folding it onto the start', () => {
+    const { project, take } = setup(beat(Array.from({ length: 20 }, (_, i) => hit(`k${i}`, 'kick', i))), createProject(), true);
+    expect(project.loopBars).toBe(16);
+    const kick = project.channels.find((channel) => channel.id === take.channelIds[0])!.lanes!.find((lane) => lane.id === 'kick')!;
+    expect(kick.steps.flatMap((on, i) => on ? [i] : [])).toEqual(Array.from({ length: 20 }, (_, i) => i * 8));
+  });
+
+  it('does not repeat the take itself when a correction makes it longer', () => {
+    const { project, take } = setup(long(4)); // 2 bars
+    expect(project.loopBars).toBe(2);
+    const after = applyRecognitionTake(project, shifted(take, 0.5))!;
+    expect(after.loopBars).toBe(4);
+    expect(after.channels.find((channel) => channel.id === take.channelIds[0])!.notes).toHaveLength(8);
+  });
+
+  it('makes room for the take in song sections that play its pattern', () => {
+    let project = addPattern(createProject(), 'A');
+    const a = project.currentPatternId!;
+    project = selectPattern(addPattern(project, 'B'), a);
+    const b = project.patterns.find((pattern) => pattern.id !== a)!.id;
+    for (const [id, start] of [[a, 0], [b, 16], [a, 32]] as const) project = addArrangementClip(project, id, start);
+    project = { ...project, tempoChanges: [{ bar: 1, bpm: 90 }] }; // where B starts
+    const { project: after } = setup(long(8), project);
+    expect(after.tempoChanges).toEqual([{ bar: 4, bpm: 90 }]);
+    expect(after.arrangement.map(({ patternId, startStep, lengthSteps }) => [patternId, startStep, lengthSteps]))
+      .toEqual([[a, 0, 64], [b, 64, 16], [a, 80, 64]]);
+    expect(selectPattern(after, b).loopBars).toBe(1);
+    expect(selectPattern(selectPattern(after, b), a).loopBars).toBe(4);
+  });
+
+  it('stops at the longest loop and says how many bars a take needs', () => {
+    const { project, take } = setup(long(80)); // 40 bars
+    expect(takeBars(project, take)).toBe(40);
+    expect(project.loopBars).toBe(32);
+    const notes = project.channels.find((channel) => channel.id === take.channelIds[0])!.notes;
+    expect(notes).toHaveLength(128);
+    expect(notes.every((item) => item.step < totalSteps(project))).toBe(true);
   });
 });
 

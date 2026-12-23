@@ -61,7 +61,7 @@ const s = (id: string, name: string, category: string, wave: SynthParams['wave']
   type: ['Drums', 'Percussion', 'FX'].includes(category) ? 'percussion' : 'pitched',
   playbackMode: ['Drums', 'Percussion', 'FX'].includes(category) ? 'one-shot' : 'notes',
   assetSource: 'procedural',
-  assetAttribution: 'MusicMaker procedural synthesizer',
+  assetAttribution: 'HeadJams procedural synthesizer',
   assetLicense: 'Original procedural synthesis; no third-party audio asset',
 });
 

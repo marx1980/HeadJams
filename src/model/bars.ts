@@ -2,7 +2,7 @@ import { layoutChordRow } from '../library/guitar/patterns';
 import { setChordRow } from './chordRow';
 import { nextPhrase, type PhraseVariation } from '../library/phrases';
 import { detectKey } from '../library/progressions';
-import { LOOP_BARS, setLoopBars, type Channel, type LoopBars, type NoteEvent, type Project, type StepEventMetadata } from './project';
+import { LOOP_BARS, setLoopBars, type ArrangementClip, type Channel, type LoopBars, type NoteEvent, type Project, type StepEventMetadata } from './project';
 
 /**
  * Bars (plan.md milestone A): a bar layer over the loop. A bar is a slice of the current pattern
@@ -132,7 +132,7 @@ export function clearTrackBar(p: Project, channelId: string, bar: number): Proje
 
 /**
  * Rebuild the loop from bars of the current loop: `order[i]` is the old bar that becomes bar i (null = empty bar).
- * The loop becomes `order.length` bars, which must be 1, 2 or 4.
+ * The loop becomes `order.length` bars, which must be one of LOOP_BARS.
  */
 export function rearrangeBars(p: Project, order: readonly (number | null)[]): Project {
   const bars = order.length as LoopBars;
@@ -152,9 +152,58 @@ export function rearrangeBars(p: Project, order: readonly (number | null)[]): Pr
   return next;
 }
 
+/**
+ * Lengthen the loop so a long take fits. What was already there keeps repeating (it is what the user heard while
+ * recording), except the tracks in `once`, which get empty bars. Song sections that play this pattern grow with it,
+ * so the whole take is in the song; later sections move back.
+ */
+export function growLoop(p: Project, bars: LoopBars, once: readonly string[] = []): Project {
+  if (bars <= p.loopBars) return p;
+  const old = p.loopBars;
+  const repeated = rearrangeBars(p, Array.from({ length: bars }, (_, bar) => bar % old));
+  const padded = setLoopBars(p, bars);
+  const grown = once.length ? setLoopBars({
+    ...repeated,
+    channels: repeated.channels.map((channel) => once.includes(channel.id)
+      ? padded.channels.find((item) => item.id === channel.id)! : channel),
+  }, bars) : repeated;
+  // A chord row already repeats its chords: keep the user's text when it plays the same.
+  const chordsOf = (project: Project, id: string) => (project.channels.find((channel) => channel.id === id)?.chordEvents ?? [])
+    .map((event) => `${event.step}:${event.durationSteps}:${event.root}:${event.quality}:${event.articulation}`).join();
+  const withRows = p.channels.reduce((next, channel) => {
+    if (!channel.chordRow) return next;
+    const plain = setChordRow(next, channel.id, channel.chordRow);
+    return chordsOf(plain, channel.id) === chordsOf(next, channel.id) ? plain : next;
+  }, grown);
+  return { ...withRows, barNames: p.barNames, ...roomInSong(p, bars * p.noteLength) };
+}
+
+/** Song sections, tempo changes and automation after the current pattern's sections grow to `length` steps. */
+function roomInSong(p: Project, length: number): Pick<Project, 'arrangement' | 'tempoChanges' | 'automation'> {
+  const grows = (clip: ArrangementClip) => clip.patternId === p.currentPatternId && clip.lengthSteps < length;
+  /** Steps added to the song, by the old position they are added at. */
+  const added = new Map<number, number>();
+  for (const clip of p.arrangement.filter(grows)) {
+    const end = clip.startStep + clip.lengthSteps;
+    added.set(end, Math.max(added.get(end) ?? 0, length - clip.lengthSteps));
+  }
+  if (!added.size) return { arrangement: p.arrangement, tempoChanges: p.tempoChanges, automation: p.automation };
+  const moved = (step: number) => [...added].reduce((sum, [at, steps]) => sum + (at <= step ? steps : 0), step);
+  const movedBar = (bar: number) => Math.round(moved(bar * p.noteLength) / p.noteLength);
+  return {
+    arrangement: p.arrangement.map((clip) => ({
+      ...clip, startStep: moved(clip.startStep), ...(grows(clip) ? { lengthSteps: length } : {}),
+    })),
+    tempoChanges: p.tempoChanges?.map((change) => ({ ...change, bar: movedBar(change.bar) })),
+    automation: p.automation?.map((lane) => ({
+      ...lane, points: lane.points.map((point) => ({ ...point, bar: movedBar(point.bar) })),
+    })),
+  };
+}
+
 const identity = (p: Project) => Array.from({ length: p.loopBars }, (_, bar) => bar);
 
-/** Smallest loop length (1, 2 or 4 bars) that holds `count` bars, padded with empty bars. */
+/** Smallest loop length that holds `count` bars, padded with empty bars. */
 function fit(order: (number | null)[]): (number | null)[] | undefined {
   const size = LOOP_BARS.find((bars) => bars >= order.length);
   return size === undefined ? undefined : [...order, ...Array(size - order.length).fill(null)];
@@ -176,7 +225,7 @@ function usedBars(p: Project, min: number): number {
   return used;
 }
 
-/** Insert a copy after the bar; later bars move right and the loop grows (empty bars fill up to 1, 2 or 4). */
+/** Insert a copy after the bar; later bars move right and the loop grows (empty bars fill up to the next loop length). */
 export function canDuplicateBar(p: Project, bar: number): boolean {
   return bar >= 0 && bar < p.loopBars && usedBars(p, bar + 1) < MAX_BARS;
 }
@@ -204,7 +253,7 @@ export function clearBar(p: Project, bar: number): Project {
   return rearrangeBars(p, order);
 }
 
-/** Double the loop by repeating it (1 → 2 or 2 → 4 bars). */
+/** Double the loop by repeating it. */
 export function doubleLoop(p: Project): Project {
   if (p.loopBars * 2 > MAX_BARS) return p;
   return rearrangeBars(p, [...identity(p), ...identity(p)]);
@@ -245,6 +294,10 @@ export function barIsEmpty(p: Project, bar: number, ignoreChordRows = false): bo
   return tokens.size === 0;
 }
 
+/** A…Z, then AA, AB… for loops with more than 26 different bars. */
+const familyLetter = (index: number): string =>
+  (index >= 26 ? familyLetter(Math.floor(index / 26) - 1) : '') + String.fromCharCode(65 + (index % 26));
+
 /**
  * Family letters for the bars: identical bars share a letter (A A B A); a bar that shares at least
  * 60% of its rhythm (what starts when, on which track) with an earlier family gets that letter with a
@@ -263,7 +316,7 @@ export function barFamilies(p: Project): string[] {
       return shared / new Set([...rhythm, ...family.rhythm]).size >= 0.6;
     });
     if (similar) return `${similar.letter}′`;
-    const letter = String.fromCharCode(65 + families.length);
+    const letter = familyLetter(families.length);
     families.push({ letter, tokens, rhythm });
     return letter;
   });

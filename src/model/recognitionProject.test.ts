@@ -29,7 +29,7 @@ describe('recognition project integration', () => {
 
     expect(updated?.recognitionTakes[0].channelIds).toHaveLength(1);
     expect(updated?.channels.find((channel) => channel.id !== 'ch1')).toMatchObject({
-      name: 'Recognized Melody',
+      name: 'Melody',
       soundId: 'grand-piano',
       notes: [{
         id: 'note-a', step: 1, pitch: 69, confidence: 0.6, sourceTakeId: 'take-a',
@@ -60,9 +60,9 @@ describe('recognition project integration', () => {
       enabled: true, strength: 1, subdivision: 'sixteenth',
     }, 120, 16, 'take-beat'), kitLanes: undefined }; // older per-drum tracks
     const applied = applyRecognitionTake(project, take)!;
-    const channel = applied.channels.find((item) => item.name === 'Recognized Kick')!;
+    const channel = applied.channels.find((item) => item.name === 'Kick' && item.id !== 'ch1')!;
     expect(channel).toMatchObject({
-      name: 'Recognized Kick',
+      name: 'Kick',
       soundId: 'acoustic-kick',
       stepEventMetadata: { 2: { confidence: 0.8, sourceTakeId: 'take-beat' } },
     });
@@ -75,8 +75,8 @@ describe('recognition project integration', () => {
       quantisedEvents: [{ ...event, type: 'snare' as const }],
     };
     const updated = applyRecognitionTake(applied, reclassified)!;
-    expect(updated.channels.find((item) => item.name === 'Recognized Snare')).toMatchObject({
-      name: 'Recognized Snare',
+    expect(updated.channels.find((item) => item.name === 'Snare')).toMatchObject({
+      name: 'Snare',
       soundId: 'acoustic-snare',
       stepEventMetadata: { 2: { confidence: 0.8, sourceTakeId: 'take-beat' } },
     });
@@ -151,8 +151,8 @@ describe('hear as (hum.md H2)', () => {
   it('switches a beat between kits, keeps hand-picked sounds, and corrections still update the same tracks', () => {
     const take = { ...createRecognitionTake('a', beat(), quant, 120, 16, 'bt'), kitLanes: undefined };
     let project = applyRecognitionTake(createProject(), take)!;
-    const kick = project.channels.find((c) => c.name === 'Recognized Kick')!;
-    const snare = project.channels.find((c) => c.name === 'Recognized Snare')!;
+    const kick = project.channels.find((c) => c.name === 'Kick' && c.id !== 'ch1')!;
+    const snare = project.channels.find((c) => c.name === 'Snare')!;
     project = { ...project, channels: project.channels.map((c) => c.id === snare.id ? { ...c, soundId: 'clap-2' } : c) };
     project = hearTakeAs(project, 'bt', 'classic');
     expect(project.channels.find((c) => c.id === kick.id)!.soundId).toBe('kick-1');

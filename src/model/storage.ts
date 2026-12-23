@@ -186,7 +186,7 @@ function normalizeChordRow(value: unknown): ChordRow | undefined {
   const number = (input: unknown, fallback: number, low: number, high: number) =>
     typeof input === 'number' && Number.isFinite(input) ? Math.max(low, Math.min(high, input)) : fallback;
   return {
-    chords: row.chords.slice(0, 200),
+    chords: row.chords.slice(0, 600),
     pattern: row.pattern,
     strumMs: number(row.strumMs, 30, 0, 200),
     humanise: number(row.humanise, 0.6, 0, 1),
