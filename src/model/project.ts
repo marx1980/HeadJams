@@ -685,6 +685,13 @@ export function channelsForPlaybackStep(p: Project, step: number): Array<{ chann
   });
 }
 
+/** The step of the pattern on the grid that the song plays at `step`; null when stopped or while other patterns play. */
+export function gridStep(p: Project, step: number | null): number | null {
+  if (step === null || !p.arrangement.length) return step === null ? null : step % totalSteps(p);
+  const clip = p.arrangement.find((item) => item.patternId === p.currentPatternId && step >= item.startStep && step < item.startStep + item.lengthSteps);
+  return clip ? (step - clip.startStep) % totalSteps(p) : null;
+}
+
 export function addCustomSound(p: Project, name: string, params: SynthParams): { project: Project; sound: SoundDef } {
   const sound: SoundDef = { id: `custom-${Date.now().toString(36)}-${p.customSounds.length}`, name: name.trim() || 'My sound', category: 'Mine', params };
   return { project: { ...p, customSounds: [...p.customSounds, sound] }, sound };

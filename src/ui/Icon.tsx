@@ -7,7 +7,7 @@ export type IconName =
   | 'drums' | 'percussion' | 'keys' | 'strings' | 'guitar' | 'bass'
   | 'file' | 'share' | 'view' | 'settings' | 'help'
   | 'brass' | 'synth' | 'fx' | 'sample' | 'custom' | 'favorite' | 'recent'
-  | 'play' | 'stop' | 'audio' | 'piano' | 'grid' | 'duplicate' | 'close' | 'add'
+  | 'play' | 'stop' | 'audio' | 'piano' | 'grid' | 'duplicate' | 'close' | 'add' | 'minus'
   | 'search' | 'warning' | 'clock' | 'back' | 'record' | 'sparkle' | 'check' | 'step'
   | 'chevron' | 'transpose-up' | 'bend' | 'forward' | 'headphones' | 'undo' | 'redo' | 'more';
 
@@ -28,6 +28,7 @@ const paths: Record<IconName, ReactNode> = {
   duplicate: <><rect x="8" y="3" width="12" height="14" rx="1.5" /><path d="M16 17v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2" /></>,
   close: <path d="m6 6 12 12M18 6 6 18" />,
   add: <path d="M12 5v14m-7-7h14" />,
+  minus: <path d="M5 12h14" />,
   search: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></>,
   warning: <><path d="M12 3 22 20H2L12 3Z" /><path d="M12 9v5m0 3h.01" /></>,
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,

@@ -25,8 +25,8 @@ export interface TutorialStep {
   view?: View;
   /** Open a header menu (File: Save Project and Export). */
   menu?: 'file';
-  /** Switch the first channel to piano-roll mode. */
-  pianoRoll?: boolean;
+  /** Open the first track in the Notes screen, with one of its panels when named; for strums, the first guitar chord track. */
+  pianoRoll?: true | 'all' | 'chords' | 'strums';
   /** Open the ⋯ tools of the first or the last (just added) track, or a track's Pattern tools. */
   trackTools?: 'first' | 'last' | 'pattern';
   /** CSS selector of the element to highlight ("tap here"). */
@@ -177,8 +177,8 @@ export const TUTORIALS: Tutorial[] = [
     summary: 'Patterns, piano roll, chords and the timeline.', features: ['patterns', 'piano-roll', 'timeline'], doneMessage: 'You arranged a song!',
     steps: [
       { view: 'song', text: 'Create a pattern so your composition can have multiple sections.', target: '#new-pattern', done: (s) => s.project.patterns.length > s.base.patterns.length },
-      { view: 'beat', pianoRoll: true, text: 'Add a note in the piano roll. Scale tones are highlighted, and Snap to scale keeps notes in key.', target: '#piano-roll-cell', done: (s) => countPianoNotes(s.project) > countPianoNotes(s.base) },
-      { view: 'beat', pianoRoll: true, text: 'Use Chord assist to add a chord.', target: '#add-chord', done: (s) => countPianoNotes(s.project) >= countPianoNotes(s.base) + 4 },
+      { view: 'beat', pianoRoll: true, text: 'Tap an empty place to add a note, drag it to move it, and drag its end to make it longer. Lighter rows belong to the key.', target: '#piano-roll-cell', done: (s) => countPianoNotes(s.project) > countPianoNotes(s.base) },
+      { view: 'beat', pianoRoll: 'chords', text: 'Choose a root and a chord, then tap Add chord.', target: '#add-chord', done: (s) => countPianoNotes(s.project) >= countPianoNotes(s.base) + 3 },
       { view: 'song', text: 'Add the selected pattern to the timeline to create a song arrangement.', target: '.arrangement-heading button', done: (s) => s.project.arrangement.length > s.base.arrangement.length },
     ],
   },
@@ -229,15 +229,15 @@ export const TUTORIALS: Tutorial[] = [
     summary: 'Add strummed chords with a guitar chord sound.', features: ['guitar-chords'], doneMessage: 'Chords added.',
     steps: [
       { view: 'beat', text: 'Choose a guitar chord sound (e.g. Acoustic Chord) on a channel.', target: '.sound-picker-trigger', done: (s) => s.events.has('sound-change') },
-      { view: 'beat', pianoRoll: true, text: 'In the piano roll, choose a chord root, quality and articulation, then tap "Add guitar chord".', target: '.chord-controls', done: (s) => s.project.channels.some((c) => (c.chordEvents?.length ?? 0) > (s.base.channels.find((x) => x.id === c.id)?.chordEvents?.length ?? 0)) },
+      { view: 'beat', pianoRoll: 'strums', text: 'Choose a root, a chord and a strum, then tap Add chord.', target: '.chord-controls', done: (s) => s.project.channels.some((c) => (c.chordEvents?.length ?? 0) > (s.base.channels.find((x) => x.id === c.id)?.chordEvents?.length ?? 0)) },
     ],
   },
   {
     id: 'pitch-time', title: 'Transpose and shift notes', tab: 'beat', group: 'Kits & chords', level: 'intermediate', estMinutes: 1,
-    summary: 'Move notes up/down, earlier/later, or longer/shorter.', features: ['pitch-time'], doneMessage: 'Pitch and time tools are in the piano roll.',
+    summary: 'Move notes up/down, earlier/later, or longer/shorter.', features: ['pitch-time'], doneMessage: 'All notes is under the piano roll.',
     steps: [
-      { view: 'beat', pianoRoll: true, text: 'Add a note in the piano roll.', target: '[role=gridcell]', done: (s) => countPianoNotes(s.project) > countPianoNotes(s.base) },
-      info('Open "Pitch and time tools" to transpose, shift or double/halve note lengths.', { view: 'beat', pianoRoll: true, target: '.pitch-time-controls' }),
+      { view: 'beat', pianoRoll: true, text: 'Tap an empty place in the piano roll to add a note.', target: '#piano-roll-cell', done: (s) => countPianoNotes(s.project) > countPianoNotes(s.base) },
+      info('All notes moves the whole track higher or lower, earlier or later, and halves or doubles its lengths.', { view: 'beat', pianoRoll: 'all', target: '.pitch-time-controls' }),
     ],
   },
   {
@@ -350,8 +350,8 @@ export const TUTORIALS: Tutorial[] = [
     id: 'confidence-cues', title: 'Review confidence and source cues', tab: 'beat', group: 'Review & access', level: 'beginner', estMinutes: 1,
     summary: 'Spot uncertain recognized notes and find their source take.', features: ['confidence-cues'], doneMessage: 'You know what to review in a generated part.',
     steps: [
-      info('Recognized notes and beat steps show confidence and source-take details in their accessible labels and tooltips.', { view: 'beat', target: '.recognized, .piano-cell.low-confidence', fallback: 'Recognize a melody or beatbox performance first to see confidence cues.' }),
-      info('Review low-confidence events by ear. A pitch-bend marker indicates a note with recorded pitch movement.', { view: 'beat', target: '.confidence-indicator, .pitch-bend-indicator' }),
+      info('Recognized notes and beat steps show confidence and source-take details in their accessible labels and tooltips.', { view: 'beat', target: '.recognized', fallback: 'Recognize a melody or beatbox performance first to see confidence cues.' }),
+      info('Review low-confidence events by ear. They are paler, with a dashed outline in the piano roll.', { view: 'beat', target: '.low-confidence' }),
     ],
   },
   {
@@ -359,7 +359,7 @@ export const TUTORIALS: Tutorial[] = [
     summary: 'Move through the beat grid and piano roll without a mouse.', features: ['keyboard-navigation'], doneMessage: 'You can edit patterns from the keyboard.',
     steps: [
       { view: 'beat', text: 'Focus a beat step, then use the arrow keys to move; Home and End jump to the first and last step.', target: '.grid [role="gridcell"]', done: (s) => s.events.has('keyboard-nav') },
-      { view: 'beat', pianoRoll: true, text: 'In the piano roll, use the arrow keys to move between pitches and steps.', target: '.piano-roll [role="gridcell"]', done: (s) => s.events.has('piano-keyboard-nav') },
+      { view: 'beat', pianoRoll: true, text: 'In the piano roll, move with the arrow keys and press Enter for a note. On a note, the arrow keys move it.', target: '#piano-roll-cell', done: (s) => s.events.has('piano-keyboard-nav') },
     ],
   },
   {

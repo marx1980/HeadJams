@@ -297,28 +297,14 @@ button.on { background: var(--color, var(--accent)); color: var(--accent-contras
 }
 .composition h2 { margin: 0; }
 .effects-panel h2 { margin: 0; }
-.composition-controls, .pattern-controls, .scale-controls, .piano-controls, .pitch-time-controls, .chord-controls, .arrangement-heading { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.composition-controls, .pattern-controls, .arrangement-heading { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .composition-controls { justify-content: space-between; }
 .pattern-controls { align-items: center; }
-.scale-controls label, .piano-controls label, .chord-controls label { min-width: 100px; }
-.piano-controls, .chord-controls, .arrangement-controls { margin-top: 10px; }
-.pitch-time-controls { margin-top: 10px; align-items: center; }
-.piano-roll { max-height: 470px; overflow: auto; margin-top: 10px; border: 1px solid var(--border); border-radius: var(--control-radius); }
-.piano-roll-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
-.piano-row { display: grid; grid-template-columns: 44px repeat(var(--steps, 16), minmax(22px, 1fr)); min-width: 650px; gap: 2px; padding: 2px; }
-.pitch-label { position: sticky; left: 0; z-index: 1; background: var(--surface); font-size: .7rem; display: flex; align-items: center; }
-.piano-cell { min-height: 24px; padding: 0; border-radius: 3px; background: var(--surface-muted); }
-.piano-cell.scale-note { background: color-mix(in srgb, var(--surface-muted) 70%, var(--border)); }
-.piano-cell.note-on { background: var(--accent); border-color: var(--accent); }
-.piano-cell.note-held { background: color-mix(in srgb, var(--accent) 60%, var(--surface)); border-color: transparent; margin-left: -3px; border-radius: 0; }
-.piano-cell.note-end { border-radius: 0 3px 3px 0; }
-.piano-cell.low-confidence, .step.low-confidence { outline: 2px dashed var(--danger); outline-offset: -3px; }
+.arrangement-controls { margin-top: 10px; }
+.step.low-confidence { outline: 2px dashed var(--danger); outline-offset: -3px; }
 .step.playing.low-confidence { outline: 3px solid var(--text); box-shadow: inset 0 0 0 2px var(--danger); }
-.piano-cell.has-pitch-bend { position: relative; }
-.pitch-bend-indicator { color: var(--accent-contrast); font-size: .75rem; font-weight: 800; line-height: 1; }
 .step.recognized { border-style: dashed; }
 .confidence-indicator { display: inline-block; width: 14px; height: 14px; color: var(--danger); }
-.chord-controls { align-items: end; }
 .arrangement-heading { justify-content: space-between; align-items: center; }
 .timeline { display: grid; grid-auto-rows: minmax(32px, auto); gap: 4px; margin-top: 8px; overflow-x: auto; }
 .arrangement-controls { min-width: 0; max-width: 100%; overflow-x: auto; }
@@ -403,8 +389,6 @@ select.chip { display: block; background-image: none; text-align: center; text-a
 .capture-btn::after { content: ''; width: 38%; height: 38%; border-radius: 50%; background: #fff; }
 .pane { display: none; }
 .pane.active { display: block; }
-.pitch-time-controls summary { cursor: pointer; font-weight: 700; margin-bottom: 6px; }
-.piano-editor { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
 @media (max-width: 640px) {
   .app { padding-bottom: calc(var(--tab-bar) + 16px + env(safe-area-inset-bottom)); }
   .tabs { position: fixed; top: auto; bottom: 0; left: 0; right: 0; z-index: 9; padding: 0 max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px, env(safe-area-inset-left)); border-top: 1px solid var(--border); background: var(--surface); }
@@ -573,16 +557,119 @@ select.chip { display: block; background-image: none; text-align: center; text-a
 .progression-chords { min-width: 0; font-size: .95rem; }
 
 /* Beat › piano roll › Chord row (guitar channels) */
-.chord-row-editor { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; align-items: end; }
-.chord-row-editor > strong, .chord-row-editor .chord-row-chords, .chord-row-actions, .chord-row-invalid, .chord-row-shapes { grid-column: 1 / -1; }
+.chord-row-editor { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.chord-row-editor .chord-row-chords, .chord-row-actions, .chord-row-invalid, .chord-row-shapes { grid-column: 1 / -1; }
 .chord-row-editor label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.chord-row-editor select { padding: 0 22px 0 8px; font-size: .8125rem; }
 .chord-row-editor input, .chord-row-editor select { height: 40px; width: 100%; box-sizing: border-box; }
 .chord-row-actions { display: flex; gap: 8px; }
 .chord-row-actions button { min-height: 40px; }
 .chord-row-actions #chord-row-apply { flex: 1; }
 .chord-row-invalid { margin: 0; color: var(--danger); }
 .chord-row-shapes { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-variant-numeric: tabular-nums; }
-@media (min-width: 700px) { .chord-row-editor { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 349px) { .chord-row-editor { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Notes: the piano roll covers the screen; the roll takes the height the rows of controls leave. */
+.notes-screen { position: fixed; z-index: 10; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); background: var(--app-bg); outline: none; }
+.notes-screen > * { flex: none; }
+.notes-bar { display: flex; align-items: center; gap: 8px; height: 48px; margin-bottom: -4px; }
+.notes-bar .track-title { flex: 1 1 0; min-width: 0; max-width: none; display: flex; flex-direction: row; align-items: center; gap: 6px; height: 40px; min-height: 0; padding: 0; border: 0; background: none; text-align: left; }
+.notes-bar button { flex: none; }
+.notes-bar .track-names b { display: block; white-space: nowrap; text-overflow: ellipsis; }
+.notes-chips { display: flex; gap: 8px; }
+.notes-chips > * { flex: 1 1 0; }
+.notes-chips > .bar-pager { flex-grow: 1.4; }
+.notes-chips .chip.long { font-size: .75rem; line-height: 1.15; }
+.pager-pick { position: relative; display: grid; place-items: center; font-size: inherit; white-space: nowrap; }
+.pager-pick select { position: absolute; inset: 0; width: 100%; min-height: 0; padding: 0; opacity: 0; cursor: pointer; }
+.pager-pick:has(select:focus-visible) { outline: 3px solid var(--focus); border-radius: var(--control-radius); }
+.notes-key-options { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.notes-key-options select { height: 40px; min-width: 0; padding-left: 10px; }
+.notes-key-options .check-label { font-size: .875rem; min-height: 40px; }
+.notes-screen > .piano-roll { flex: 1 1 0; min-height: 84px; overflow: hidden auto; overscroll-behavior: contain; border: 1px solid var(--border); border-radius: var(--control-radius); background: var(--surface); }
+.roll-chords { position: sticky; z-index: 3; top: 0; box-sizing: border-box; height: 26px; padding-left: 40px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.roll-chords > div { position: relative; height: 100%; }
+.roll-chords span { position: absolute; top: 1px; bottom: 1px; box-sizing: border-box; padding: 0 6px; overflow: hidden; border-radius: 6px; background: color-mix(in srgb, var(--accent) 24%, var(--surface)); font-size: .75rem; font-weight: 600; line-height: 22px; white-space: nowrap; }
+.roll-rows { position: relative; }
+.roll-row { box-sizing: border-box; padding-left: 8px; border-bottom: 1px solid var(--app-bg); background: color-mix(in srgb, var(--surface) 55%, var(--app-bg)); color: var(--text-muted); font-size: .75rem; line-height: 27px; }
+.roll-row.in-scale { background: var(--surface-muted); }
+.roll-row.root { background: color-mix(in srgb, var(--accent) 16%, var(--surface-muted)); color: var(--text); font-weight: 600; }
+.roll-surface { position: absolute; inset: 0 0 0 40px; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: cell; }
+.roll-surface > i { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--border-strong) 28%, transparent); pointer-events: none; }
+.roll-surface > i.beat-line { background: color-mix(in srgb, var(--border-strong) 70%, transparent); }
+.roll-surface > i.bar-line { background: var(--border-strong); }
+.roll-surface > i.playhead { z-index: 3; width: 2px; background: var(--text); }
+.roll-cursor, .roll-note { position: absolute; box-sizing: border-box; min-height: 0; padding: 0; border: 0; }
+.roll-cursor { background: none; pointer-events: none; }
+.roll-cursor:focus-visible { z-index: 2; outline-offset: -2px; }
+.roll-note { z-index: 1; border-radius: 6px; background: var(--accent); color: var(--accent-contrast); text-align: left; touch-action: none; cursor: grab; }
+.roll-note:active { cursor: grabbing; }
+.roll-note.low-confidence { background: color-mix(in srgb, var(--accent) 55%, var(--surface)); outline: 2px dashed var(--danger); outline-offset: -2px; }
+.roll-note.selected { z-index: 2; background: var(--text); box-shadow: 0 0 0 2px var(--accent); outline: none; }
+.note-marks { position: absolute; inset: 2px 2px 2px 4px; display: flex; align-items: center; gap: 2px; overflow: hidden; }
+.note-marks .confidence-indicator { width: auto; height: auto; font-size: .75rem; font-weight: 800; line-height: 1; }
+.pitch-bend-indicator { flex: none; width: 14px; height: 14px; }
+/* The end of a note: it can be caught a little inside the note, and past it once the note is selected. */
+.note-grip { position: absolute; top: 0; bottom: 0; right: 0; width: min(14px, 33%); cursor: ew-resize; }
+.selected > .note-grip { right: -14px; width: calc(min(14px, 33%) + 14px); }
+.selected > .note-grip::after { content: ''; position: absolute; top: 5px; bottom: 5px; right: 18px; width: 4px; border-radius: 2px; background: var(--accent); }
+.note-tools { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.note-tools button { min-width: 0; height: 52px; padding: 0; display: grid; justify-items: center; align-content: center; gap: 2px; font-size: .8125rem; line-height: 16px; }
+.note-tools button:disabled { opacity: .4; cursor: default; }
+.note-tools .inline-icon { width: 18px; height: 18px; }
+.turn-up { transform: rotate(180deg); }
+.notes-more { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.notes-more button { height: 40px; padding: 0 4px; }
+.notes-panel { box-sizing: border-box; max-height: 46vh; max-height: 46dvh; overflow: auto; padding: 8px; border: 1px solid var(--border); border-radius: var(--card-radius); background: var(--surface); }
+.pitch-time-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+.note-stepper { display: grid; grid-template-columns: minmax(0, 1fr) 40px 40px; gap: 4px; align-items: center; font-size: .875rem; }
+.note-stepper button { height: 40px; padding: 0; }
+.chord-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.chord-controls label { min-width: 0; }
+.chord-controls select { width: 100%; box-sizing: border-box; height: 40px; }
+.chord-controls.guitar > #add-chord { grid-column: 1 / -1; }
+.chord-row-editor + .chord-controls { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.chord-event-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+@media (max-width: 349px) {
+  .wide-word { display: none; }
+  .notes-bar .play { min-width: 48px; padding: 0; }
+  .notes-chips { gap: 6px; }
+  .notes-chips .chip { padding: 0 2px; font-size: .8125rem; }
+  .notes-chips > .bar-pager { flex-grow: 1.2; }
+  .notes-key-options { grid-template-columns: 56px minmax(0, 1fr) auto; }
+  .notes-key-options select { padding: 0 22px 0 8px; }
+  .pitch-time-controls { column-gap: 10px; }
+  .note-stepper { grid-template-columns: minmax(0, 1fr) 36px 36px; font-size: .75rem; }
+}
+@media (min-width: 700px) {
+  .notes-chips > * { max-width: 170px; }
+  .pitch-time-controls { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .chord-controls { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+  .chord-controls.guitar > #add-chord { grid-column: auto; }
+}
+/* Wide or low screens: the two rows of buttons share one line. */
+@media (min-width: 900px), (max-height: 480px) and (min-width: 560px) {
+  .notes-screen { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); grid-template-rows: auto auto auto minmax(84px, 1fr) auto auto; row-gap: 0; }
+  .notes-screen > * { grid-column: 1 / -1; min-width: 0; margin-top: 8px; }
+  .notes-screen > .notes-bar { grid-row: 1; margin: 4px 0 -4px; }
+  .notes-screen > .notes-chips { grid-row: 2; }
+  .notes-screen > .notes-key-options { grid-row: 3; }
+  .notes-screen > .piano-roll { grid-row: 4; }
+  .notes-screen > .notes-panel { grid-row: 5; }
+  .notes-screen > .note-tools { grid-area: 6 / 1; }
+  .notes-screen > .notes-more { grid-area: 6 / 2; }
+  .notes-screen > .notes-panel + .notes-more { grid-column: 1 / -1; }
+  .note-tools button { height: 40px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: .875rem; }
+}
+/* A phone on its side: everything but the roll takes two lines. */
+@media (max-height: 480px) and (min-width: 560px) {
+  .notes-screen > * { margin-top: 6px; }
+  .notes-screen > .notes-bar { grid-area: 1 / 1; height: 40px; margin: 6px 0 0; }
+  .notes-screen > .notes-chips { grid-area: 1 / 2; }
+  .notes-screen > .piano-roll { min-height: 60px; }
+  .note-tools button { gap: 2px; font-size: .8125rem; }
+  .notes-panel { max-height: 40dvh; }
+}
 
 /* Beat › kit channel lanes */
 .kit-lanes { display: flex; flex-direction: column; gap: 6px; }
@@ -774,4 +861,6 @@ button.timeline-bar:hover, button.timeline-bar:focus-visible { background: var(-
 @media (min-width: 350px) and (max-width: 640px) { .app-logo { display: none; } }
 /* While the tutorial panel is up, everything can still scroll clear of it. */
 .app[data-tutorial] { padding-bottom: 320px; }
+.app[data-tutorial] .notes-screen { padding-bottom: calc(230px + env(safe-area-inset-bottom)); }
+.notes-screen ~ .tutorial-overlay { bottom: 0; max-height: 230px; box-sizing: border-box; overflow: auto; }
 @media (max-width: 899px) { .app[data-tutorial] .header-tile { max-height: max(200px, calc(100vh - 340px)); } }

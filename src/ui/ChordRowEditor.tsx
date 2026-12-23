@@ -55,7 +55,6 @@ export function ChordRowEditor({ project, channel, onChange }: {
 
   return (
     <div className="chord-row-editor" aria-label="Chord row">
-      <strong>Chord row</strong>
       <label className="chord-row-chords">Chords
         <input id="chord-row-chords" value={row.chords} spellCheck={false} autoCapitalize="characters"
           onChange={(event) => setRow({ ...row, chords: event.target.value })}
