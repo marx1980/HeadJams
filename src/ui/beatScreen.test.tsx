@@ -50,15 +50,18 @@ describe('Beat screen', () => {
     expect(sketch.querySelectorAll('.sketch-bar')).toHaveLength(2);
     expect(sketch.querySelectorAll('.sketch-note')).toHaveLength(3);
     await click('.track-sketch');
-    expect(find('.piano-roll')).toBeTruthy();
-    await click('[aria-label="Close piano roll for Melody 1"]');
-    expect(find('.track-sketch')).toBeTruthy();
+    expect(find('.notes-screen')).toBeTruthy();
+    // Beat stays behind the Notes screen, out of reach.
+    expect(find('.track-sketch')!.closest('[inert]')).toBeTruthy();
+    await click('#notes-close');
+    expect(find('.notes-screen')).toBeNull();
+    expect(find('.track-sketch')!.closest('[inert]')).toBeNull();
   });
 
   it('keeps the step grid of a note track, and every track tool, behind ⋯', async () => {
     expect(find('.strip')).toBeNull();
     await click('[aria-label="More for Melody 1"]');
-    for (const label of ['Track name', 'Preview', 'Show steps for', 'Show notes for', 'Show piano roll for', 'Pattern tools for', 'Duplicate', 'Remove']) {
+    for (const label of ['Track name', 'Preview', 'Show steps for', 'Show notes for', 'Open piano roll for', 'Pattern tools for', 'Duplicate', 'Remove']) {
       expect(find(`.strip [aria-label="${label} Melody 1"]`), label).toBeTruthy();
     }
     await click('[aria-label="Show steps for Melody 1"]');

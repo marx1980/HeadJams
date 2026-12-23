@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addArrangementClip, addChannel, addChordEvent, addCustomSound, addNote, addPattern, addSampleSound, arrangementLength, audibleChannels,
-  channelsForPlaybackStep, createChannel, createProject, removeArrangementClip, removeChannel, removeNote, removePattern, selectPattern,
+  channelsForPlaybackStep, createChannel, createProject, gridStep, removeArrangementClip, removeChannel, removeNote, removePattern, selectPattern,
   scaleChannelNoteDurations, setBpm, setEffects, setLoopBars, setNoteLength, setScale, setSwingTemplate, shiftChannelNotes,
   removeChordEvent, setStepEventMetadata, toggleStep, totalSteps, transposeChannelNotes, MAX_CHANNELS,
 } from './project';
@@ -140,6 +140,9 @@ describe('project model', () => {
     expect(channelsForPlaybackStep(p, 4)[0].localStep).toBe(0);
     expect(channelsForPlaybackStep(p, 7)[0].localStep).toBe(3);
     expect(channelsForPlaybackStep(p, 8)[0].localStep).toBe(4);
+    // The grid follows the song only while it plays the pattern shown.
+    expect([null, 3, 4, 8].map((step) => gridStep(p, step))).toEqual([null, null, 0, 4]);
+    expect(gridStep({ ...p, arrangement: [] }, 20)).toBe(4);
     p = removeArrangementClip(p, p.arrangement[0].id);
     expect(p.arrangement).toEqual([]);
     expect(removePattern(p, p.patterns[0].id).arrangement).toEqual([]);

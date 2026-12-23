@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   MAX_CHANNELS, addChannel, addCustomSound, addNote, addSampleSound, duplicateChannel, removeChannel, setBpm,
   toggleStep, toggleLaneStep, updateChannel,
-  totalSteps, arrangementLength, type Channel, type Project, type SoundDef, type SynthParams,
+  totalSteps, arrangementLength, gridStep, type Channel, type Project, type SoundDef, type SynthParams,
   createProject,
 } from '../model/project';
 import { TEMPLATES } from '../model/templates';
@@ -38,7 +38,8 @@ import { loadDone, saveDone } from '../tutorial/progress';
 import { SoundDesigner } from './SoundDesigner';
 import { SampleLibrary } from './SampleLibrary';
 import { SoundIcon, SoundPicker, TrackTitle } from './SoundPicker';
-import { PianoRoll, SongEditor } from './CompositionEditor';
+import { SongEditor } from './CompositionEditor';
+import { NotesScreen, type NotesPanel } from './NotesScreen';
 import { BarsView } from './BarsView';
 import { TrackPatternTools } from './TrackPatternTools';
 import { insertLosesHit, insertStep, removeStep } from '../model/stepEdit';
@@ -175,7 +176,8 @@ export function App() {
   const [openMenu, setOpenMenu] = useState<OpenMenu | null>(null);
   const closeMenu = useCallback(() => setOpenMenu(null), []);
   const toggleMenu = (m: OpenMenu) => setOpenMenu((cur) => (cur === m ? null : m));
-  const [pianoChannels, setPianoChannels] = useState<ReadonlySet<string>>(new Set());
+  /** The track open in the Notes screen, and its open panel. */
+  const [notesOpen, setNotesOpen] = useState<{ channelId: string; panel?: NotesPanel }>();
   /** Tracks with notes that show their step grid instead of the note sketch. */
   const [stepChannels, setStepChannels] = useState<ReadonlySet<string>>(new Set());
   const [message, setMessage] = useState('');
@@ -745,7 +747,10 @@ export function App() {
     if (step.view) goTab(step.view);
     if (step.menu) setOpenMenu(step.menu);
     const first = projectRef.current.channels[0];
-    if (step.pianoRoll && first) setPianoChannels((s) => new Set(s).add(first.id));
+    const strums = step.pianoRoll === 'strums';
+    const rollTrack = projectRef.current.channels.find((channel) => isChordTrack(channel) === strums) ?? first;
+    if (step.pianoRoll && rollTrack) openNotes(rollTrack, strums ? 'chords' : step.pianoRoll === true ? undefined : step.pianoRoll as NotesPanel);
+    else if (step.view || step.menu) setNotesOpen(undefined);
     if (step.trackTools === 'pattern') {
       if (!openTrack) setOpenTrack(first?.id);
       setPatternTools(true);
@@ -762,12 +767,23 @@ export function App() {
     goTab(next.id);
     requestAnimationFrame(() => document.getElementById(`tab-${next.id}`)?.focus());
   };
-  const pickTrackView = (id: string, next: 'steps' | 'notes' | 'piano') => {
-    const having = (set: ReadonlySet<string>, on: boolean) => { const copy = new Set(set); if (on) copy.add(id); else copy.delete(id); return copy; };
-    setPianoChannels((set) => having(set, next === 'piano'));
-    setStepChannels((set) => having(set, next === 'steps'));
+  const pickTrackView = (id: string, next: 'steps' | 'notes') => {
+    setStepChannels((set) => { const copy = new Set(set); if (next === 'steps') copy.add(id); else copy.delete(id); return copy; });
     showTrackTools(undefined);
   };
+  const isChordTrack = (channel: Channel) => findSound(projectRef.current, channel.soundId)?.playbackMode === 'chord';
+  const openNotes = (channel: Channel, panel?: NotesPanel) => {
+    showTrackTools(undefined);
+    setNotesOpen({ channelId: channel.id, panel: panel ?? (isChordTrack(channel) ? 'chords' : undefined) });
+  };
+  const notesChannel = project.channels.find((channel) => channel.id === notesOpen?.channelId);
+  /** What stands behind the Notes screen can't be reached by keyboard or screen reader. */
+  const behind = notesChannel ? { inert: true } : {};
+  const trackPicker = (channel: Channel) => (
+    <SoundPicker sounds={sounds} soundId={channel.soundId} trackName={channel.name} unavailableSoundIds={unavailableSoundIds}
+      loadingSoundIds={loadingSoundIds} onPreview={(sound) => preview(sound, channel.volume)}
+      onSelect={(sound) => useSound(channel.id, sound, channel.volume)} />
+  );
   /** Give a track another sound; its name follows only while it is the old sound's name. */
   const useSound = (channelId: string, sound: SoundDef, volume?: number) => {
     const channel = project.channels.find((item) => item.id === channelId);
@@ -780,7 +796,7 @@ export function App() {
   return (
     <main className="app" data-theme={theme} data-reduce-motion={prefs.reduceMotion || undefined} data-large-icons={prefs.largeIcons || undefined}
       data-tutorial={tutorial ? true : undefined}>
-      <header className="bar">
+      <header className="bar" {...behind}>
         <h1 className="app-brand"><img className="app-logo" src={`${import.meta.env.BASE_URL}icon-v3.png`} alt="" /><Wordmark className="app-wordmark" /></h1>
         <button id="undo-btn" className="secondary icon-btn" aria-label="Undo" title="Undo" disabled={!history.canUndo(project)} onClick={undo}><Icon name="undo" /></button>
         <button className="secondary icon-btn" aria-haspopup="true" aria-expanded={openMenu === 'file'} aria-label="File menu" title="File" onClick={() => toggleMenu('file')}><Icon name="file" /></button>
@@ -1022,7 +1038,7 @@ export function App() {
       {message && <div className="toast" role="status">{message}{toastUndo && <button className="toast-undo" onClick={() => { undo(); setMessage(''); setToastUndo(false); }}>Undo</button>}</div>}
 
 
-      <nav className={`tabs${covered}`} aria-label="Screens">
+      <nav className={`tabs${covered}`} aria-label="Screens" {...behind}>
         <div className="tab-list" role="tablist" aria-label="Screens" onKeyDown={onTabKey}>
           {visibleTabs.map((t) => (
             <button key={t.id} id={`tab-${t.id}`} role="tab" aria-selected={view === t.id} aria-controls={`pane-${t.id}`}
@@ -1039,7 +1055,7 @@ export function App() {
           <button className="secondary" onClick={() => setNudge(null)}>Dismiss</button></div>
       )}
 
-      <div className={`workspace view-${view}${covered}`}>
+      <div className={`workspace view-${view}${covered}`} {...behind}>
         <div id="pane-beat" role="tabpanel" aria-labelledby="tab-beat" className={`pane pane-beat${view === 'beat' ? ' active' : ''}`}>
           <BeatChips project={project} onChange={setProject} view={tutorial ? 'tracks' : beatView} onView={pickBeatView}
             layout={gridLayout} onLayout={pickGridLayout} perPage={perPage} onPerPage={pickBarsShown} pageStart={pageStart} onPage={setViewBar} />
@@ -1055,8 +1071,8 @@ export function App() {
               const toolsOpen = openTrack === c.id;
               const patternOpen = toolsOpen && patternTools;
               const written = c.notes.length > 0 || (c.chordEvents?.length ?? 0) > 0;
-              const trackView = c.lanes ? 'steps' : pianoChannels.has(c.id) ? 'piano' : written && !stepChannels.has(c.id) ? 'notes' : 'steps';
-              const gridProps = { loopBars: project.loopBars, noteLength: project.noteLength, playStep, shownBars, layout: gridLayout };
+              const trackView = !c.lanes && written && !stepChannels.has(c.id) ? 'notes' : 'steps';
+              const gridProps = { loopBars: project.loopBars, noteLength: project.noteLength, playStep: gridStep(project, playStep), shownBars, layout: gridLayout };
               return (
                 <div className={`channel${toolsOpen && tapMode !== 'hit' ? ` tap-${tapMode}` : ''}`} key={c.id} style={{ ['--color' as string]: COLORS[ci % COLORS.length] }}>
                   <div className="track-head">
@@ -1072,15 +1088,9 @@ export function App() {
                           {DRUM_KITS_RECORDED_FIRST.map((kit) => <option key={kit.id} value={kit.id}>{kit.name}</option>)}
                         </select>
                       </label>
-                    ) : <SoundPicker sounds={sounds} soundId={c.soundId} trackName={c.name} unavailableSoundIds={unavailableSoundIds}
-                      loadingSoundIds={loadingSoundIds}
-                      onPreview={(sound) => preview(sound, c.volume)}
-                      onSelect={(sound) => useSound(c.id, sound, c.volume)} />}
+                    ) : trackPicker(c)}
                     <button aria-pressed={c.solo} aria-label={`Solo ${c.name}`} className={c.solo ? 'on' : 'secondary'} onClick={() => setProject(updateChannel(project, c.id, { solo: !c.solo }))}>S</button>
                     <button aria-pressed={c.mute} aria-label={`Mute ${c.name}`} className={c.mute ? 'on' : 'secondary'} onClick={() => setProject(updateChannel(project, c.id, { mute: !c.mute }))}>M</button>
-                    {trackView === 'piano' && (
-                      <button className="secondary" aria-label={`Close piano roll for ${c.name}`} onClick={() => pickTrackView(c.id, written ? 'notes' : 'steps')}><Icon name="close" className="inline-icon" /></button>
-                    )}
                     <button className={toolsOpen ? 'on' : 'secondary'} aria-expanded={toolsOpen} aria-label={`More for ${c.name}`}
                       onClick={() => showTrackTools(toolsOpen ? undefined : c.id)}><Icon name="more" className="inline-icon" /></button>
                   </div>
@@ -1103,13 +1113,11 @@ export function App() {
                         <div className="segments" role="group" aria-label={`Show ${c.name} as`}>
                           <button className={trackView === 'steps' ? 'on' : 'secondary'} aria-pressed={trackView === 'steps'} aria-label={`Show steps for ${c.name}`} onClick={() => pickTrackView(c.id, 'steps')}>Steps</button>
                           {written && <button className={trackView === 'notes' ? 'on' : 'secondary'} aria-pressed={trackView === 'notes'} aria-label={`Show notes for ${c.name}`} onClick={() => pickTrackView(c.id, 'notes')}>Notes</button>}
-                          <button className={trackView === 'piano' ? 'on' : 'secondary'} aria-pressed={trackView === 'piano'} aria-label={`Show piano roll for ${c.name}`} onClick={() => pickTrackView(c.id, 'piano')}>Piano roll</button>
+                          <button className="secondary" aria-haspopup="true" aria-label={`Open piano roll for ${c.name}`} onClick={() => openNotes(c)}>Piano roll</button>
                         </div>
                       )}
                       <div className="strip-actions">
-                        {trackView !== 'piano' && (
-                          <button className={patternOpen ? 'on' : 'secondary'} aria-pressed={patternOpen} aria-label={`Pattern tools for ${c.name}`} onClick={() => showPatternTools(!patternOpen)}>Pattern</button>
-                        )}
+                        <button className={patternOpen ? 'on' : 'secondary'} aria-pressed={patternOpen} aria-label={`Pattern tools for ${c.name}`} onClick={() => showPatternTools(!patternOpen)}>Pattern</button>
                         {c.original && (
                           <button className={c.playOriginal ? 'on' : 'secondary'} aria-pressed={Boolean(c.playOriginal)} aria-label={`Play original recording with ${c.name}`}
                             onClick={() => setProject(updateChannel(project, c.id, { playOriginal: !c.playOriginal }))}>Original</button>
@@ -1123,7 +1131,7 @@ export function App() {
                           showTrackTools(undefined);
                         }}>Remove</button>
                       </div>
-                      {patternOpen && trackView !== 'piano' && (
+                      {patternOpen && (
                         <TrackPatternTools project={project} channel={c} shownBar={shownBar} onChange={setProject} onMessage={(text) => flash(text)}
                           tap={tapMode} onTap={(mode) => { setTapMode(mode); setPendingInsert(undefined); }}
                           noRoom={pendingInsert?.channelId === c.id}
@@ -1139,13 +1147,11 @@ export function App() {
                     ? <KitLanes channel={c} {...gridProps}
                       onToggle={(laneId, step) => tapStep(c.id, step, () => setProject(toggleLaneStep(project, c.id, laneId, step)))}
                       onKeyboardNavigate={() => emit('keyboard-nav')} />
-                    : trackView === 'piano'
-                      ? <PianoRoll project={project} onChange={setProject} channelId={c.id} onKeyboardNavigate={() => emit('piano-keyboard-nav')} />
-                      : trackView === 'notes'
-                        ? <TrackSketch channel={c} {...gridProps} onOpen={() => pickTrackView(c.id, 'piano')} />
-                        : <BeatGrid channel={c} {...gridProps}
-                          onToggle={(step) => tapStep(c.id, step, () => setProject(toggleStep(project, c.id, step)))}
-                          onKeyboardNavigate={() => emit('keyboard-nav')} />}
+                    : trackView === 'notes'
+                      ? <TrackSketch channel={c} {...gridProps} onOpen={() => openNotes(c)} />
+                      : <BeatGrid channel={c} {...gridProps}
+                        onToggle={(step) => tapStep(c.id, step, () => setProject(toggleStep(project, c.id, step)))}
+                        onKeyboardNavigate={() => emit('keyboard-nav')} />}
                 </div>
               );
             })}
@@ -1309,6 +1315,17 @@ export function App() {
             }} />
         </div>
       </div>
+
+      {notesOpen && notesChannel && (
+        <NotesScreen key={notesChannel.id} project={project} channelId={notesChannel.id} title={trackPicker(notesChannel)}
+          panel={notesOpen.panel} onPanel={(panel) => setNotesOpen({ ...notesOpen, panel })}
+          bar={viewBar} onBar={setViewBar} playStep={playStep} canUndo={history.canUndo(project)} onUndo={undo} onTogglePlay={() => void togglePlay()}
+          onHear={(pitch) => {
+            const sound = findSound(project, notesChannel.soundId);
+            if (sound && !engine.playing) void engine.hearNote(sound, pitch, notesChannel.volume, notesChannel.pan);
+          }}
+          onChange={setProject} onClose={() => setNotesOpen(undefined)} onKeyboardNavigate={() => emit('piano-keyboard-nav')} />
+      )}
 
       {tutorial && <TutorialOverlay key={tutorial.id} tutorial={tutorial} state={{ project, base, events }} onExit={() => setTutorial(null)} onStep={onTutorialStep}
         onComplete={(t) => setDoneTutorials((d) => { const n = new Set(d).add(t.id); saveDone(n); return n; })} />}

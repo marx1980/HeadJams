@@ -85,7 +85,7 @@ export function TutorialMenu({ tab, done, onPick, onResetProgress, onClose }: {
 function revealAbove(el: HTMLElement, panel: HTMLElement) {
   if (el.closest('.bar, .tabs')) return; // the header and the tab bar are always on screen
   const behavior = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
-  if (el.closest('.header-tile')) { el.scrollIntoView?.({ block: 'center', behavior }); return; }
+  if (el.closest('.header-tile, .notes-screen')) { el.scrollIntoView?.({ block: 'center', behavior }); return; }
   const top = Math.max(0, document.querySelector('.bar')?.getBoundingClientRect().bottom ?? 0);
   const space = panel.getBoundingClientRect().top - top;
   const box = el.getBoundingClientRect();

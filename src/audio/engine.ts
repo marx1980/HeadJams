@@ -15,6 +15,9 @@ import { POWER_FADE_POINTS, blendGains, planSampledVoice, sanitizeBends, type De
 import { RoundRobin } from './sampler/selectRegion';
 import { CUT_FADE_SEC, VoiceTracker } from './sampler/voices';
 
+/** How long a note placed or moved by hand sounds. */
+const HEARD_NOTE_SEC = 0.4;
+
 interface SampledNodes {
   source: AudioBufferSourceNode;
   blendSource?: AudioBufferSourceNode;
@@ -52,6 +55,8 @@ export class Engine {
   private beatZeroAudibleMs: number | undefined;
   /** Counts starts and stops, so a start that waits for instruments gives way to whatever comes after it. */
   private startRequest = 0;
+  private hearRequest = 0;
+  private heardNote?: SampledNodes;
   playing = false;
 
   /** Click on every beat (accent on the bar) while playing, scheduled on the engine clock. */
@@ -554,6 +559,24 @@ export class Engine {
     };
     this.liveNotes.set(voiceId, { source, gain });
     source.start(now);
+  }
+
+  /** Sound one pitch of an instrument for a moment (a note being placed or moved); a newer one takes over. */
+  async hearNote(def: SoundDef, pitch: number, volume = 0.8, pan = 0) {
+    const request = ++this.hearRequest;
+    const ctx = await this.ensureCtx();
+    if (def.instrumentId && !await this.instruments?.ensure(def.instrumentId, new Set([Math.round(pitch)]))) return;
+    if (request !== this.hearRequest) return;
+    if (!def.instrumentId) { this.playPitch(def, pitch, ctx.currentTime, HEARD_NOTE_SEC, volume, pan); return; }
+    const plan = this.planSampled({
+      kind: 'pitched', origin: 'note', sound: def, channelId: 'heard', offsetSec: 0, pitch, durationSec: HEARD_NOTE_SEC, velocity: 0.8, volume, pan,
+    });
+    if (!plan) return;
+    if (this.heardNote) this.fadeVoice(this.heardNote, ctx.currentTime);
+    const nodes = this.startSampledNodes(plan, ctx.currentTime, pan, this.master!);
+    const voice = { source: nodes.source, blendSource: nodes.blendSource, cut: nodes.cut };
+    this.heardNote = voice;
+    nodes.source.onended = () => { if (this.heardNote === voice) this.heardNote = undefined; };
   }
 
   stopLiveNote(voiceId: string) {
