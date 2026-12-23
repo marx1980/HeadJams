@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import { flushSync } from 'react-dom';
 import type { CaptureResult, CaptureSession } from '../audio/capture';
 import type { RecognitionMode } from '../model/recognition';
-import type { Channel, SoundDef } from '../model/project';
-import { SoundPicker } from './SoundPicker';
+import type { Channel } from '../model/project';
 import { guessCaptureKind } from '../library/captureGuess';
+import { trimLeadingSilence } from '../audio/trimSilence';
+import { CaptureReview } from './CaptureReview';
+import { HeaderTile } from './Popover';
 import { Icon } from './Icon';
 import { barNames } from '../model/bars';
 import { DrawPad, TapPad } from './TapDrawPads';
-import type { NoteEvent, Project } from '../model/project';
+import type { NoteEvent } from '../model/project';
 import type { Rhythm } from '../library/tapRhythm';
 import type { RhythmUse } from '../model/rhythmUse';
 
@@ -21,23 +24,19 @@ const PARTS: { id: Part; label: string }[] = [
   { id: 'draw', label: 'Draw melody' },
 ];
 
-const KINDS: { id: RecognitionMode; label: string }[] = [
-  { id: 'melody', label: 'Melody' },
-  { id: 'bass', label: 'Bass' },
-  { id: 'beat', label: 'Beat' },
-];
-
-type Phase = 'idle' | 'starting' | 'recording' | 'review' | 'working';
+type Phase = 'idle' | 'starting' | 'recording' | 'review';
 const PLAY_ALONG_KEY = 'musicmaker.capturePlayAlong';
+
+type Review = ComponentProps<typeof CaptureReview>;
 
 /**
  * Capture an idea or add a part (hum.md H1, H4): choose the part (or let it guess), record over the playing loop,
- * and it lands on the grid. Beatbox goes into a kit channel's lanes; Chords and Harmony open their Song tools.
+ * then hear it on an instrument and add it (CaptureReview). Beatbox goes into a kit channel's lanes; Chords and
+ * Harmony open their Song tools.
  */
 export function CaptureSheet({
-  channels, beatChannels, hasSound, start, stop, onUse, onPlay, onOpenSong, project, startTap, beatZeroMs, onUseRhythm, onUseDrawn, onAudition, playing,
-  sounds, unavailableSoundIds, loadingSoundIds, onPreviewSound,
-}: {
+  channels, beatChannels, hasSound, start, stop, onOpenSong, project, startTap, beatZeroMs, onUseRhythm, onUseDrawn, onAudition, onClose, ...review
+}: Omit<Review, 'capture' | 'guess' | 'into' | 'bar' | 'onAgain'> & {
   /** Channels a melody or bass can be captured into. */
   channels: Channel[];
   /** Kit channels a beatbox can be captured into. */
@@ -48,22 +47,12 @@ export function CaptureSheet({
   start: (metronome: boolean, bar?: number, playAlong?: boolean) => Promise<CaptureSession>;
   /** Called when recording ends or is cancelled, to stop playback and the metronome. */
   stop: () => void;
-  onUse: (capture: CaptureResult, kind: RecognitionMode, into: string | undefined, bar?: number, soundId?: string) => Promise<void>;
-  /** Sounds to choose from for a new melody or bass track. */
-  sounds: SoundDef[];
-  unavailableSoundIds?: ReadonlySet<string>;
-  loadingSoundIds?: ReadonlySet<string>;
-  onPreviewSound: (sound: SoundDef) => void;
-  onPlay: (capture: CaptureResult) => void;
   onOpenSong: (section: 'chords' | 'harmony') => void;
-  project: Project;
   /** Play the loop (and metronome) for tapping; `stop` ends it. */
   startTap: (metronome: boolean) => Promise<void>;
   beatZeroMs: () => number | undefined;
   onUseRhythm: (rhythm: Rhythm, use: RhythmUse, into: string | undefined) => void;
   onUseDrawn: (notes: NoteEvent[]) => void;
-  onAudition: (preview?: Project) => void;
-  playing: boolean;
 }) {
   const [phase, setPhase] = useState<Phase>('idle');
   const [part, setPart] = useState<Part>('auto');
@@ -74,8 +63,6 @@ export function CaptureSheet({
   const pad = part === 'tap' || part === 'draw';
   const targets = part === 'beat' ? beatChannels : part === 'auto' ? [...channels, ...beatChannels] : channels;
   const intoValue = targets.some((channel) => channel.id === into) ? into : 'new';
-  /** Melody and bass go onto a new track unless an existing melodic track was chosen: its instrument is then used. */
-  const newPitchedTrack = !channels.some((channel) => channel.id === intoValue);
   const [metronome, setMetronome] = useState(true);
   // Hearing the existing tracks while humming is optional (off by default): the metronome alone keeps time.
   const [playAlong, setPlayAlongState] = useState(() => { try { return localStorage.getItem(PLAY_ALONG_KEY) === '1'; } catch { return false; } });
@@ -86,8 +73,6 @@ export function CaptureSheet({
   const [elapsed, setElapsed] = useState(0);
   const [capture, setCapture] = useState<CaptureResult>();
   const [guess, setGuess] = useState<RecognitionMode>('melody');
-  // The instrument for a new melody or bass track is the user's choice: nothing is picked for them.
-  const [soundId, setSoundId] = useState('');
   const [error, setError] = useState('');
   const session = useRef<CaptureSession | undefined>(undefined);
   const timer = useRef<number | undefined>(undefined);
@@ -123,9 +108,9 @@ export function CaptureSheet({
     if (!current) return;
     try {
       const result = await current.stop();
-      setCapture(result);
-      if (part === 'beat') { await use(part, result); return; }
-      setGuess(part === 'melody' || part === 'bass' ? part : guessCaptureKind(result.samples, result.sampleRate));
+      // The take starts where the sound starts, so the empty steps before the first hum are not recorded.
+      setCapture(trimLeadingSilence(result));
+      setGuess(part === 'melody' || part === 'bass' || part === 'beat' ? part : guessCaptureKind(result.samples, result.sampleRate));
       setPhase('review');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Recording failed.');
@@ -133,25 +118,16 @@ export function CaptureSheet({
     }
   };
 
-  const use = async (kind: RecognitionMode, recorded = capture) => {
-    if (!recorded) return;
-    setPhase('working');
-    setError('');
-    // Beatbox only goes into kit channels; melody and bass only into melodic channels.
-    const fits = (kind === 'beat' ? beatChannels : channels).some((channel) => channel.id === intoValue);
-    try {
-      await onUse(recorded, kind, fits ? intoValue : undefined, recordedBar.current, !fits && kind !== 'beat' ? soundId : undefined);
-      setCapture(undefined);
-      setSoundId('');
-      setPhase('idle');
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Recognition failed.');
-      setPhase('review');
-    }
-  };
-
+  if (phase === 'review' && capture) {
+    return (
+      <CaptureReview {...review} project={project} capture={capture} guess={guess} bar={recordedBar.current}
+        into={targets.find((channel) => channel.id === intoValue)} onAudition={onAudition} onClose={onClose}
+        // The review stops what it plays as it closes; only then can the loop start for the next take.
+        onAgain={() => { flushSync(() => { setCapture(undefined); setPhase('idle'); }); void record(); }} />
+    );
+  }
   return (
-    <div className="capture-sheet">
+    <HeaderTile label="Capture" className="capture-sheet" keepOpen onClose={onClose}>
       {phase === 'idle' && (
         <>
           <div className="capture-options">
@@ -188,7 +164,7 @@ export function CaptureSheet({
           </div>
           {hasSound && !pad && playAlong && <p className="capture-headphones"><Icon name="headphones" className="inline-icon" /> Headphones</p>}
           {part === 'tap' && <TapPad project={project} start={() => startTap(metronome)} stop={stop} beatZeroMs={beatZeroMs} onUse={onUseRhythm} />}
-          {part === 'draw' && <DrawPad project={project} playing={playing} onAudition={onAudition} onUse={onUseDrawn} />}
+          {part === 'draw' && <DrawPad project={project} playing={review.playStep !== null} onAudition={(preview) => void onAudition(preview)} onUse={onUseDrawn} />}
           {!pad && <button id="capture-record" className="capture-main" onClick={() => void record()}><Icon name="record" className="inline-icon" /> Record</button>}
           <div className="capture-more">
             <button className="secondary" onClick={() => onOpenSong('chords')}>Edit chords</button>
@@ -204,28 +180,7 @@ export function CaptureSheet({
           <Icon name="stop" className="inline-icon" /> Stop · {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}
         </button>
       )}
-      {phase === 'review' && capture && (
-        <>
-          {newPitchedTrack && (
-            <SoundPicker sounds={sounds} soundId={soundId} placeholder="Choose instrument"
-              unavailableSoundIds={unavailableSoundIds} loadingSoundIds={loadingSoundIds}
-              onPreview={onPreviewSound} onSelect={(sound) => { setSoundId(sound.id); onPreviewSound(sound); }} />
-          )}
-          <div className="capture-kinds" role="group" aria-label="What was it">
-            {KINDS.map((kind) => (
-              <button key={kind.id} className={kind.id === guess ? 'on' : 'secondary'} aria-pressed={kind.id === guess}
-                disabled={kind.id !== 'beat' && newPitchedTrack && !soundId}
-                onClick={() => void use(kind.id)}>{kind.label}</button>
-            ))}
-          </div>
-          <div className="capture-actions">
-            <button className="secondary" onClick={() => onPlay(capture)}><Icon name="play" className="inline-icon" /> Play</button>
-            <button className="secondary" onClick={() => { setCapture(undefined); setPhase('idle'); }}><Icon name="close" className="inline-icon" /> Discard</button>
-          </div>
-        </>
-      )}
-      {phase === 'working' && <p className="capture-status" role="status">Recognising…</p>}
       {error && <p className="error" role="alert">{error}</p>}
-    </div>
+    </HeaderTile>
   );
 }

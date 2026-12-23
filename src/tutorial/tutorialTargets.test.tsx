@@ -12,6 +12,7 @@ import { RecognitionPanel } from '../ui/RecognitionPanel';
 import { SampleEditor } from '../ui/SampleEditor';
 import { SoundDesigner } from '../ui/SoundDesigner';
 import { App } from '../ui/App';
+import { CaptureReview } from '../ui/CaptureReview';
 import { TUTORIALS } from './tutorials';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -80,6 +81,12 @@ function TargetHarness() {
       project: setLoopBars(project, 4), onChange: () => undefined, onAudition: () => undefined, playing: false, onPlayFrom: () => undefined,
     }),
     createElement(SoundDesigner, { onPreview: () => undefined, onSave: () => undefined }),
+    createElement(CaptureReview, {
+      project, sounds, capture: { samples: sample.samples, sampleRate: sample.sampleRate }, guess: 'melody', playStep: null,
+      recognise: () => Promise.resolve(recognitionResult), voice: () => undefined, onAudition: () => Promise.resolve(),
+      onPlayRecording: () => undefined, onStopRecording: () => undefined, onPreviewSound: () => undefined,
+      onAdd: () => Promise.resolve(), onAgain: () => undefined, onClose: () => undefined,
+    }),
   );
 }
 

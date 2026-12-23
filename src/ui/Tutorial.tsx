@@ -177,7 +177,7 @@ export function TutorialOverlay({ tutorial, state, onExit, onStep, onComplete }:
     <div className="tutorial-overlay" role="dialog" aria-modal="true" aria-label={tutorial.title} tabIndex={-1} ref={dialogRef}>
       <div className="tut-title">{tutorial.title} (step {index + 1} of {tutorial.steps.length})</div>
       <p aria-live="polite"><Icon name={done ? 'check' : 'step'} className="inline-icon" /> {step.text}</p>
-      {missing && step.fallback && <p className="tut-fallback" role="note">{step.fallback}</p>}
+      {missing && !done && step.fallback && <p className="tut-fallback" role="note">{step.fallback}</p>}
       <div className="row">
         <button className="secondary" disabled={index === 0} onClick={() => setIndex(index - 1)}>Back</button>
         <button disabled={!done} onClick={next}>{last ? 'Finish' : 'Next'}</button>

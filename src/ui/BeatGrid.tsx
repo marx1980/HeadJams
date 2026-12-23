@@ -182,7 +182,8 @@ export function TrackSketch({ channel, loopBars, noteLength, playStep, shownBars
   const pitches = notes.map((note) => note.pitch);
   const high = Math.max(...pitches);
   const range = Math.max(1, high - Math.min(...pitches));
-  const room = SKETCH_HEIGHT - NOTE_HEIGHT - 8;
+  // Steps of the same track are drawn along the bottom, clear of the lowest note.
+  const room = SKETCH_HEIGHT - NOTE_HEIGHT - (channel.steps.some(Boolean) ? 14 : 8);
   const top = (pitch: number) => 4 + (pitches.every((item) => item === pitch) ? room / 2 : ((high - pitch) / range) * room);
   const playing = playStep === null ? null : playStep % (loopBars * noteLength);
   const sketchRef = useRef<HTMLDivElement>(null);

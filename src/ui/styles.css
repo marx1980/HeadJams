@@ -510,13 +510,50 @@ select.chip { display: block; background-image: none; text-align: center; text-a
 .capture-options .check-label { min-height: 40px; }
 .capture-main { min-height: 56px; font-size: 1.1rem; font-weight: 700; }
 .capture-main.recording { background: var(--danger, #e5484d); color: #fff; }
-.capture-kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.capture-kinds button { min-height: 48px; }
-.capture-kinds button:disabled { opacity: 0.4; }
-.capture-sheet .sound-picker-trigger { width: 100%; min-height: 48px; justify-content: center; }
-.capture-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.capture-actions button { min-height: 40px; }
-.capture-status { margin: 0; }
+/* After recording: covers a phone's whole screen, and fits it without scrolling from 360 × 560. */
+.capture-review.panel { gap: 12px; }
+.capture-review .segments button { height: 44px; min-height: 0; }
+.capture-review .tutorial-heading { min-height: 40px; }
+.capture-review .tutorial-heading .icon-btn { margin-left: auto; }
+.capture-recording { box-sizing: border-box; height: 40px; min-height: 0; padding: 0 12px 0 8px; display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.take-sketch { --height: 92px; --note: 10px; position: relative; flex: none; height: var(--height); overflow: hidden; border-radius: var(--card-radius); background: var(--surface-muted); }
+.take-sketch.empty { display: grid; place-items: center; color: var(--text-muted); }
+.take-sketch > div { position: absolute; inset: 0 0 0 1px; }
+.take-sketch span { position: absolute; top: calc(8px + var(--at) * (var(--height) - var(--note) - 16px)); height: var(--note); border-radius: 4px; background: var(--accent); }
+.take-sketch i { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); }
+.take-sketch i.bar-line { background: var(--border-strong); }
+.take-sketch i.playhead { width: 2px; background: var(--text); }
+.instrument-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.instrument-tile { box-sizing: border-box; min-width: 0; height: 68px; min-height: 0; padding: 4px; display: grid; justify-items: center; align-content: center; gap: 2px; background: var(--surface-muted); font-size: .875rem; line-height: 16px; }
+.instrument-tile .family-icon { width: 34px; height: 34px; margin: 0; }
+.instrument-tile.picked { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--surface)); box-shadow: 0 0 0 1px var(--accent); }
+.instrument-tile.long { font-size: .8125rem; line-height: 14px; }
+.instrument-tile.long .family-icon { width: 24px; height: 24px; }
+.instrument-tile[aria-busy] .family-icon { animation: tile-loading .8s ease-in-out infinite alternate; }
+@keyframes tile-loading { to { opacity: .3; } }
+.capture-target { min-height: 40px; display: flex; align-items: center; gap: 8px; }
+.capture-actions { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 8px; }
+.capture-actions button { min-width: 0; height: 48px; padding: 0 4px; white-space: nowrap; }
+.capture-review :disabled { opacity: .4; cursor: default; }
+#capture-again .inline-icon { color: var(--danger); }
+#capture-add { background: var(--accent); color: var(--accent-contrast); font-size: 1.0625rem; font-weight: 700; }
+@media (max-width: 899px) {
+  .header-tile.capture-review { position: fixed; z-index: 10; inset: 0; max-width: none; max-height: none; margin: 0; padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); border: 0; border-radius: 0; background: var(--app-bg); }
+}
+@media (max-height: 619px) {
+  .capture-review.panel { gap: 10px; }
+  .capture-review .segments button { height: 40px; }
+  .take-sketch { --height: 64px; --note: 7px; }
+  .instrument-tile { height: 56px; gap: 0; }
+  .instrument-tile .family-icon { width: 30px; height: 30px; }
+  .instrument-tile.long .family-icon { width: 20px; height: 20px; }
+}
+@media (max-width: 899px) and (max-height: 480px) {
+  .capture-review.panel { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; align-content: start; }
+  .capture-review > * { grid-column: 1; min-width: 0; }
+  .capture-review > .tutorial-heading { grid-column: 1 / -1; }
+  .capture-review > .instrument-tiles, .capture-review > .capture-target { grid-column: 2; grid-row: 2 / span 4; align-content: start; }
+}
 .idea-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .idea-item { display: grid; grid-template-columns: minmax(72px, 1fr) minmax(0, 132px) 44px 44px; align-items: center; gap: 6px; }
 .idea-start { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 44px 48px 44px; gap: 6px; align-items: center; }
@@ -733,7 +770,7 @@ button.timeline-bar:hover, button.timeline-bar:focus-visible { background: var(-
 }
 /* The tutorial panel stands above the tab bar on phones: Capture and the tabs stay in reach. */
 @media (max-width: 640px) and (min-height: 481px) { .tutorial-overlay { bottom: calc(var(--tab-bar) + env(safe-area-inset-bottom)); padding-bottom: 10px; } }
-@media (max-width: 349px) { .app-wordmark, .pager-word { display: none; } .beat-chips { grid-template-columns: 1.05fr .86fr .7fr 1.4fr; gap: 6px; } .chip { font-size: .875rem; } }
+@media (max-width: 349px) { .capture-actions { grid-template-columns: 1fr 1fr 1.15fr; } .app-wordmark, .pager-word { display: none; } .beat-chips { grid-template-columns: 1.05fr .86fr .7fr 1.4fr; gap: 6px; } .chip { font-size: .875rem; } }
 @media (min-width: 350px) and (max-width: 640px) { .app-logo { display: none; } }
 /* While the tutorial panel is up, everything can still scroll clear of it. */
 .app[data-tutorial] { padding-bottom: 320px; }

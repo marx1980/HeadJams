@@ -16,11 +16,10 @@ import { addKitChannel, applyDrumKit, DRUM_KITS_RECORDED_FIRST, findDrumKit, set
 import { getSample, saveSample, type SampleData } from '../library/sampleStorage';
 import { Engine } from '../audio/engine';
 import { startCapture, type CaptureResult } from '../audio/capture';
-import { trimLeadingSilence } from '../audio/trimSilence';
 import { CaptureSheet } from './CaptureSheet';
 import { localRecognitionAdapter } from '../library/recognitionAdapter';
-import { applyPerformanceMode } from '../model/performanceModes';
-import type { RecognitionMode } from '../model/recognition';
+import { captureLabel, captureTake, MY_VOICE, placeTake, voiceNotes, type CaptureChoice } from '../model/captureTake';
+import type { RecognitionResult } from '../model/recognition';
 import { UndoHistory } from '../model/history';
 import { recordingOffsetSeconds } from '../audio/alignment';
 import { stepDuration } from '../audio/scheduler';
@@ -387,7 +386,7 @@ export function App() {
   useEffect(() => {
     // Load the project's saved recordings, also after another project is opened; new ones are added when they are saved.
     let active = true;
-    const missing = project.customSounds.flatMap((sound) => sound.sampleId && !sampleDataRef.current.has(sound.sampleId) ? [sound.sampleId] : []);
+    const missing = projectSampleIds(project).filter((id) => !sampleDataRef.current.has(id));
     void Promise.all(missing.map((id) => getSample(id).catch(() => undefined))).then((samples) => {
       if (!active) return;
       const found = samples.filter((sample) => sample !== undefined);
@@ -395,7 +394,7 @@ export function App() {
       setSamplesLoaded(true);
     });
     return () => { active = false; };
-  }, [project.customSounds]);
+  }, [project.customSounds, project.personalInstruments]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!localStorage.getItem(SEEN_KEY)) startTutorial(TUTORIALS[0]);
     return () => engine.stop();
@@ -465,6 +464,7 @@ export function App() {
   };
   const audition = async (preview?: Project) => {
     engine.stop();
+    engine.cutVoices();
     auditionRef.current = preview;
     if (preview) await engine.start();
   };
@@ -662,59 +662,57 @@ export function App() {
     if (captureEngineRef.current) { engine.stop(); auditionRef.current = undefined; }
     captureEngineRef.current = false;
   };
-  const applyCapture = async (rawCapture: CaptureResult, kind: RecognitionMode, into: string | undefined, bar?: number, soundId?: string) => {
-    // Start the take where the sound starts, so the empty steps before the first hum are not recorded.
-    const capture = trimLeadingSilence(rawCapture);
-    const current = projectRef.current;
-    const kindLabel = kind === 'beat' ? 'Beat' : kind === 'bass' ? 'Bass' : 'Melody';
-    const label = `${kindLabel} ${current.recognitionTakes.filter((take) => take.mode === kind).length + 1}`;
-    const sample: SampleData = {
-      id: globalThis.crypto?.randomUUID?.() ?? `sample-${Date.now().toString(36)}`,
-      samples: capture.samples,
-      originalSamples: capture.samples,
-      sampleRate: capture.sampleRate,
-      recordedAt: Date.now(),
-      source: 'mic',
+  /** The project with a hum's own notes as an instrument that can play before anything is saved. */
+  const hummedVoice = (capture: CaptureResult, result: RecognitionResult) => {
+    const notes = voiceNotes(capture, result);
+    const { project: next, sound } = addPersonalInstrument(projectRef.current, 'My voice', notes.map((note, index) => ({ sampleId: `voice-${index}`, rootMidi: note.rootMidi })));
+    const instrument = next.personalInstruments?.at(-1);
+    if (!sound || !instrument) return undefined;
+    instrumentStore.register(personalManifest(instrument), personalAudio(instrument,
+      new Map(notes.map((note, index) => [`voice-${index}`, { samples: note.samples, sampleRate: capture.sampleRate }]))));
+    return { project: next, soundId: sound.id };
+  };
+
+  const addCapture = async (capture: CaptureResult, choice: CaptureChoice, result: RecognitionResult | undefined) => {
+    const label = captureLabel(projectRef.current, choice.kind);
+    const asSample = (samples: Float32Array): SampleData => ({
+      id: globalThis.crypto?.randomUUID?.() ?? `sample-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+      samples, originalSamples: samples, sampleRate: capture.sampleRate, recordedAt: Date.now(), source: 'mic', metadataVersion: 2,
+    });
+    const recording: SampleData = {
+      ...asSample(capture.samples),
       ...(capture.recordingOffsetSeconds === undefined ? {} : { recordingOffsetSeconds: capture.recordingOffsetSeconds }),
-      metadataVersion: 2,
     };
-    // Keep the recording before analysis, so a failed analysis never loses the idea.
-    await saveSample(sample);
+    const voice = result && choice.soundId === MY_VOICE
+      ? voiceNotes(capture, result).map((note) => ({ sample: asSample(note.samples), rootMidi: note.rootMidi })) : [];
+    // Keep the recording before anything else, so the idea is never lost.
+    const kept = [recording, ...voice.map((note) => note.sample)];
+    for (const sample of kept) await saveSample(sample);
     keepStorage();
     const samples = new Map(sampleDataRef.current);
-    samples.set(sample.id, sample);
+    for (const sample of kept) samples.set(sample.id, sample);
     sampleDataRef.current = samples;
     setSampleData(samples);
-    const withSound = addSampleSound(projectRef.current, label, sample.id, ['idea']);
-    const result = await localRecognitionAdapter.recognize(sample.samples, sample.sampleRate, kind);
-    if (!result.events.length) {
-      setProject(withSound);
-      flash(`${label} saved · nothing to put on the grid`, true);
+    const saved = addSampleSound(projectRef.current, label, recording.id, ['idea']);
+    const take = result && captureTake(saved, recording.id, result, recording.recordingOffsetSeconds ?? 0, choice);
+    if (!take) {
+      setProject(saved);
+      closeMenu();
+      flash(`${label} saved`, true);
       return;
     }
-    const created = createRecognitionTake(sample.id, result, { enabled: true, strength: 0.5, subdivision: 'sixteenth' },
-      withSound.bpm, withSound.noteLength, undefined, 0.5, false, withSound.scaleRoot, withSound.scaleId, sample.recordingOffsetSeconds ?? 0);
-    const placed = bar === undefined ? created
-      : confineTakeToBar(created, bar, withSound.noteLength * stepDuration(withSound.bpm, withSound.noteLength));
-    if (!placed.originalEvents.length) {
-      setProject(withSound);
-      flash(`${label} saved · nothing to put on the grid`, true);
+    const own = voice.length ? addPersonalInstrument(saved, `${label} voice`, voice.map((note) => ({ sampleId: note.sample.id, rootMidi: note.rootMidi }))) : undefined;
+    const placed = placeTake(own?.project ?? saved, take, own?.sound ? { ...choice, soundId: own.sound.id } : choice);
+    if (!placed) {
+      setProject(saved);
+      closeMenu();
+      flash(`${label} saved · no room for another track`, true);
       return;
     }
-    const take = {
-      ...applyPerformanceMode(placed, 'cleaned', withSound.bpm, withSound.noteLength, withSound.scaleRoot, withSound.scaleId),
-      source: 'mic' as const, label, ...(into ? { targetChannelId: into } : {}),
-    };
-    const updated = applyRecognitionTake(withSound, take, undefined, soundId ? { soundId } : {});
-    if (!updated) {
-      setProject(withSound);
-      flash('No room for another track. Remove a channel or capture into an existing one.');
-      return;
-    }
-    setProject(updated);
+    setProject(placed);
     emit('capture');
     closeMenu();
-    flash(takeBars(withSound, take) > MAX_BARS ? `${label} added · first ${MAX_BARS} bars` : `${label} added`, true);
+    flash(takeBars(saved, take) > MAX_BARS ? `${label} added · first ${MAX_BARS} bars` : `${label} added`, true);
   };
   const flash = (m: string, undoable = false) => {
     window.clearTimeout(toastTimerRef.current);
@@ -963,53 +961,58 @@ export function App() {
         </HeaderTile>
       )}
       {openMenu === 'capture' && (
-        <HeaderTile label="Capture" keepOpen onClose={closeMenu}>
-          <CaptureSheet
-            channels={project.channels.filter((channel) => !channel.lanes && findSound(project, channel.soundId)?.playbackMode !== 'one-shot')}
-            beatChannels={project.channels.filter((channel) => channel.lanes)}
-            hasSound={project.channels.some((channel) => !channel.mute && (channel.steps.some(Boolean) || channel.notes.length > 0
-              || (channel.chordEvents?.length ?? 0) > 0 || (channel.lanes ?? []).some((lane) => lane.steps.some(Boolean))))}
-            project={project}
-            startTap={async (metronome) => {
-              engine.setMetronome(metronome);
-              auditionRef.current = undefined;
-              if (!engine.playing) { await engine.start(); captureEngineRef.current = true; }
-            }}
-            beatZeroMs={() => engine.playbackBeatZeroMs}
-            onUseRhythm={(rhythm, use, into) => {
-              const updated = applyRhythm(projectRef.current, rhythm, use, into);
-              if (updated === projectRef.current) { flash('No room for another track. Choose one in Into.'); return; }
-              setProject(updated);
-              closeMenu();
-              flash('Rhythm added', true);
-            }}
-            onUseDrawn={(notes) => {
-              const current = projectRef.current;
-              const added = addChannel(current, 'Drawn melody', 'grand-piano');
-              if (added === current) { flash('No room for another track.'); return; }
-              auditionRef.current = undefined;
-              setProject(updateChannel(added, added.channels.at(-1)!.id, { notes }));
-              closeMenu();
-              flash('Melody added', true);
-            }}
-            onAudition={(preview) => void audition(preview)}
-            playing={playStep !== null}
-            onOpenSong={(section) => {
-              closeMenu();
-              goTab('song');
-              window.setTimeout(() => document.querySelector(section === 'chords' ? '.chords-by-ear' : '.harmony-assistant')
-                ?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50);
-            }}
-            start={startCaptureSession}
-            stop={stopCaptureSession}
-            onUse={applyCapture}
-            sounds={sounds}
-            unavailableSoundIds={unavailableSoundIds}
-            loadingSoundIds={loadingSoundIds}
-            onPreviewSound={(sound) => preview(sound)}
-            onPlay={(capture) => void engine.previewSample({ id: 'capture', samples: capture.samples, sampleRate: capture.sampleRate })}
-          />
-        </HeaderTile>
+        <CaptureSheet
+          channels={project.channels.filter((channel) => !channel.lanes && findSound(project, channel.soundId)?.playbackMode !== 'one-shot')}
+          beatChannels={project.channels.filter((channel) => channel.lanes)}
+          hasSound={project.channels.some((channel) => !channel.mute && (channel.steps.some(Boolean) || channel.notes.length > 0
+            || (channel.chordEvents?.length ?? 0) > 0 || (channel.lanes ?? []).some((lane) => lane.steps.some(Boolean))))}
+          project={project}
+          startTap={async (metronome) => {
+            engine.setMetronome(metronome);
+            auditionRef.current = undefined;
+            if (!engine.playing) { await engine.start(); captureEngineRef.current = true; }
+          }}
+          beatZeroMs={() => engine.playbackBeatZeroMs}
+          onUseRhythm={(rhythm, use, into) => {
+            const updated = applyRhythm(projectRef.current, rhythm, use, into);
+            if (updated === projectRef.current) { flash('No room for another track. Choose one in Into.'); return; }
+            setProject(updated);
+            closeMenu();
+            flash('Rhythm added', true);
+          }}
+          onUseDrawn={(notes) => {
+            const current = projectRef.current;
+            const added = addChannel(current, 'Drawn melody', 'grand-piano');
+            if (added === current) { flash('No room for another track.'); return; }
+            auditionRef.current = undefined;
+            setProject(updateChannel(added, added.channels.at(-1)!.id, { notes }));
+            closeMenu();
+            flash('Melody added', true);
+          }}
+          onAudition={audition}
+          playStep={playStep}
+          onOpenSong={(section) => {
+            closeMenu();
+            goTab('song');
+            window.setTimeout(() => document.querySelector(section === 'chords' ? '.chords-by-ear' : '.harmony-assistant')
+              ?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50);
+          }}
+          start={startCaptureSession}
+          stop={stopCaptureSession}
+          recognise={(capture, kind) => {
+            emit('capture-recorded');
+            return localRecognitionAdapter.recognize(capture.samples, capture.sampleRate, kind);
+          }}
+          voice={hummedVoice}
+          onAdd={addCapture}
+          onClose={closeMenu}
+          sounds={sounds}
+          unavailableSoundIds={unavailableSoundIds}
+          loadingSoundIds={loadingSoundIds}
+          onPreviewSound={(sound) => preview(sound)}
+          onPlayRecording={(capture, onEnd) => void engine.previewSample({ id: 'capture', samples: capture.samples, sampleRate: capture.sampleRate }, undefined, onEnd)}
+          onStopRecording={() => engine.stopPreview()}
+        />
       )}
       {openMenu === 'help' && (
         <TutorialMenu tab={view} done={doneTutorials} onPick={startTutorial}

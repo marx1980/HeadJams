@@ -50,22 +50,54 @@ function readIds(key: string): string[] {
   }
 }
 
-export function SoundPicker({
-  sounds, soundId, unavailableSoundIds = new Set(), loadingSoundIds = new Set(), placeholder, trackName, onPreview, onSelect,
-}: {
+interface SoundChoiceProps {
   sounds: SoundDef[];
   soundId: string;
   unavailableSoundIds?: ReadonlySet<string>;
   loadingSoundIds?: ReadonlySet<string>;
+  onPreview: (sound: SoundDef) => void;
+  onSelect: (sound: SoundDef) => void;
+}
+
+/** A track's sound as a button that opens the sound library. */
+export function SoundPicker({ trackName, placeholder, ...choice }: SoundChoiceProps & {
   /** Shown while no sound is chosen yet (empty `soundId`). */
   placeholder?: string;
   /** Show the button as a track's title: picture, track name, and the sound when its name differs. */
   trackName?: string;
-  onPreview: (sound: SoundDef) => void;
-  onSelect: (sound: SoundDef) => void;
 }) {
+  const { sounds, soundId, unavailableSoundIds, loadingSoundIds } = choice;
   const [open, setOpen] = useState(false);
-  const [group, setGroup] = useState('');
+  const selected = sounds.find((sound) => sound.id === soundId);
+  const unchosen = !soundId && placeholder !== undefined;
+  const unavailable = !unchosen && (!selected || Boolean(unavailableSoundIds?.has(soundId)));
+  const loading = !unavailable && Boolean(loadingSoundIds?.has(soundId));
+  const title = unchosen ? placeholder : selected?.name ?? `Missing sound (${soundId})`;
+  return (
+    <>
+      <button className={`sound-picker-trigger${trackName === undefined ? '' : ' track-title'}${unavailable ? ' missing' : ''}${loading ? ' loading' : ''}`} aria-haspopup="dialog"
+        aria-expanded={open} aria-invalid={unavailable}
+        aria-label={`${trackName === undefined ? '' : `${trackName}: `}${unavailable ? `${title} is unavailable. Choose a replacement sound.` : unchosen ? 'Choose sound' : `Choose sound, current sound ${title}`}`}
+        onClick={() => setOpen(true)}>
+        {unavailable ? <Icon name="warning" className="inline-icon" /> : selected ? <SoundIcon sound={selected} /> : null}
+        {trackName !== undefined ? (
+          <TrackTitle name={trackName} detail={unavailable ? 'Replace' : loading ? 'Loading' : title} />
+        ) : unavailable ? `${title} · Replace` : <>{loading ? `${title} · Loading` : title} <Icon name="chevron" className="inline-icon" /></>}
+      </button>
+      {open && <SoundDialog {...choice} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/** The sound library as a dialog: groups, search, preview and select. */
+export function SoundDialog({
+  sounds, soundId, unavailableSoundIds = new Set(), loadingSoundIds = new Set(), startIn = '', onPreview, onSelect, onClose,
+}: SoundChoiceProps & {
+  /** Group it opens in, e.g. "Recent"; all groups by default. */
+  startIn?: string;
+  onClose: () => void;
+}) {
+  const [group, setGroup] = useState(startIn);
   const [subgroup, setSubgroup] = useState('');
   const [query, setQuery] = useState('');
   const [favorites, setFavorites] = useState<string[]>(readIds(FAVORITES_KEY));
@@ -93,23 +125,21 @@ export function SoundPicker({
       ? matches.sort((a, b) => recent.indexOf(a.id) - recent.indexOf(b.id))
       : recordedFirst(matches);
   }, [sounds, group, subgroup, favorites, recent, query]);
-  const unchosen = !soundId && placeholder !== undefined;
-  const selectedUnavailable = !unchosen && (!selected || unavailableSoundIds.has(soundId));
-  const selectedLoading = !selectedUnavailable && loadingSoundIds.has(soundId);
+  // Nothing chosen yet is not a missing sound.
+  const selectedUnavailable = Boolean(soundId) && (!selected || unavailableSoundIds.has(soundId));
 
   useEffect(() => {
-    if (!open) return;
     const previousFocus = document.activeElement as HTMLElement | null;
     closeButton.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       previousFocus?.focus();
     };
-  }, [open]);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const syncLists = (event: Event) => {
@@ -150,7 +180,7 @@ export function SoundPicker({
     try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ }
     notifyListsChanged(favorites, next);
     onSelect(sound);
-    setOpen(false);
+    onClose();
   };
 
   const onDialogKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
@@ -183,99 +213,84 @@ export function SoundPicker({
     buttons[next].focus();
   };
 
-  const title = unchosen ? placeholder : selected?.name ?? `Missing sound (${soundId})`;
-
   return (
-    <>
-      <button className={`sound-picker-trigger${trackName === undefined ? '' : ' track-title'}${selectedUnavailable ? ' missing' : ''}${selectedLoading ? ' loading' : ''}`} aria-haspopup="dialog"
-        aria-expanded={open} aria-invalid={selectedUnavailable}
-        aria-label={`${trackName === undefined ? '' : `${trackName}: `}${selectedUnavailable ? `${title} is unavailable. Choose a replacement sound.` : unchosen ? 'Choose sound' : `Choose sound, current sound ${title}`}`}
-        onClick={() => { setGroup(''); setSubgroup(''); setQuery(''); setOpen(true); }}>
-        {selectedUnavailable ? <Icon name="warning" className="inline-icon" /> : selected ? <SoundIcon sound={selected} /> : null}
-        {trackName !== undefined ? (
-          <TrackTitle name={trackName} detail={selectedUnavailable ? 'Replace' : selectedLoading ? 'Loading' : title} />
-        ) : selectedUnavailable ? `${title} · Replace` : <>{selectedLoading ? `${title} · Loading` : title} <Icon name="chevron" className="inline-icon" /></>}
-      </button>
-      {open && (
-        <div className="sound-picker-backdrop" onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setOpen(false);
-        }}>
-          <section className="sound-picker panel" role="dialog" aria-modal="true" aria-label="Choose a sound" onKeyDown={onDialogKeyDown}>
-            <div className="sound-picker-heading">
-              <h2>{[group, subgroup].filter(Boolean).join(' · ') || 'Sound Library'}</h2>
-              <button ref={closeButton} className="secondary" aria-label="Close sound picker" onClick={() => setOpen(false)}><Icon name="close" className="inline-icon" /></button>
-            </div>
-            {loadingSoundIds.size > 0 && (
-              <p className="picker-status" role="status">Loading sample audio… Sounds will be available as soon as they finish loading.</p>
-            )}
-            {selectedUnavailable && (
-              <p className="error" role="status">
-                {selected ? `${title} is unavailable because its sample is missing.` : `${title} is no longer in the library.`}
-                {' Choose another sound to replace it.'}
+    <div className="sound-picker-backdrop" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) onClose();
+    }}>
+      <section className="sound-picker panel" role="dialog" aria-modal="true" aria-label="Choose a sound" onKeyDown={onDialogKeyDown}>
+        <div className="sound-picker-heading">
+          <h2>{[group, subgroup].filter(Boolean).join(' · ') || 'Sound Library'}</h2>
+          <button ref={closeButton} className="secondary" aria-label="Close sound picker" onClick={() => onClose()}><Icon name="close" className="inline-icon" /></button>
+        </div>
+        {loadingSoundIds.size > 0 && (
+          <p className="picker-status" role="status">Loading sample audio… Sounds will be available as soon as they finish loading.</p>
+        )}
+        {selectedUnavailable && (
+          <p className="error" role="status">
+            {selected ? `${selected.name} is unavailable because its sample is missing.` : `Missing sound (${soundId}) is no longer in the library.`}
+            {' Choose another sound to replace it.'}
+          </p>
+        )}
+        {group && <button className="secondary sound-picker-back" onClick={() => {
+          if (subgroup) setSubgroup('');
+          else setGroup('');
+          setQuery('');
+        }}><Icon name="back" className="inline-icon" /> {subgroup ? group : 'Groups'}</button>}
+        <label>Search sounds
+          <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, category, or tag" />
+        </label>
+        {!group && !query.trim() ? (
+          <div className="sound-picker-groups">
+            {['Favorites', 'Recent'].map((name) => (
+              <button key={name} onClick={() => { setGroup(name); setSubgroup(''); }}>
+                <Icon name={name === 'Favorites' ? 'favorite' : 'recent'} className="family-icon" />{name}
+              </button>
+            ))}
+            {groups.map((name) => (
+              <button key={name} className={`family-${familyInfo(name).className}`}
+                onClick={() => { setGroup(name); setSubgroup(''); }}>
+                <Icon name={familyInfo(name).icon} className={`family-icon family-${familyInfo(name).className}`} />{name}
+              </button>
+            ))}
+          </div>
+        ) : group && !subgroup && subgroups.length > 0 && !query.trim() ? (
+          <div className="sound-picker-groups">
+            {subgroups.map((name) => (
+              <button key={name} onClick={() => setSubgroup(name)}>{name}</button>
+            ))}
+          </div>
+        ) : (
+          <div className="sound-picker-list">
+            {matchingSounds.map((sound) => (
+              <div className={`sound-picker-item family-${familyInfo(soundLibraryGroup(sound)).className}${sound.id === soundId ? ' current' : ''}${isSynthSound(sound) ? ' synth' : ''}${unavailableSoundIds.has(sound.id) ? ' missing' : ''}${loadingSoundIds.has(sound.id) ? ' loading' : ''}`} key={sound.id}>
+                <span>
+                  <strong><Icon name={familyInfo(soundLibraryGroup(sound)).icon} className={`family-icon family-${familyInfo(soundLibraryGroup(sound)).className}`} /> {sound.name}</strong>
+                  <small>
+                    {loadingSoundIds.has(sound.id) ? 'Loading sample… · ' : unavailableSoundIds.has(sound.id) ? 'Sample unavailable · ' : ''}
+                    {[soundLibraryGroup(sound), sound.subcategory, ...(sound.tags ?? [])].filter(Boolean).join(' · ')}
+                    {sound.assetAttribution ? ` · ${sound.assetAttribution}` : ''}
+                  </small>
+                </span>
+                <div className="sound-picker-actions">
+                  <button className="secondary" aria-label={`${favorites.includes(sound.id) ? 'Remove' : 'Add'} ${sound.name} ${favorites.includes(sound.id) ? 'from' : 'to'} favorites`}
+                    aria-pressed={favorites.includes(sound.id)} onClick={() => toggleFavorite(sound.id)}>
+                    <Icon name="favorite" className={`inline-icon${favorites.includes(sound.id) ? ' is-favorite' : ''}`} />
+                  </button>
+                  <button className="secondary" disabled={unavailableSoundIds.has(sound.id) || loadingSoundIds.has(sound.id)} onClick={() => onPreview(sound)}><Icon name="play" className="inline-icon" /> Preview</button>
+                  <button disabled={unavailableSoundIds.has(sound.id) || loadingSoundIds.has(sound.id)} onClick={() => chooseSound(sound)}>{sound.id === soundId ? 'Selected' : 'Select'}</button>
+                </div>
+              </div>
+            ))}
+            {!matchingSounds.length && (
+              <p className="picker-empty" role="status">
+                {group === 'Favorites' && !query.trim() ? <><Icon name="favorite" className="inline-icon" /> No favorites yet. Add sounds with the favorite button.</> :
+                  group === 'Recent' && !query.trim() ? <><Icon name="clock" className="inline-icon" /> No recent sounds yet. Selected sounds will appear here.</> :
+                    <><Icon name="search" className="inline-icon" /> No sounds match this search. Try another name, category, or tag.</>}
               </p>
             )}
-            {group && <button className="secondary sound-picker-back" onClick={() => {
-              if (subgroup) setSubgroup('');
-              else setGroup('');
-              setQuery('');
-            }}><Icon name="back" className="inline-icon" /> {subgroup ? group : 'Groups'}</button>}
-            <label>Search sounds
-              <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, category, or tag" />
-            </label>
-            {!group && !query.trim() ? (
-              <div className="sound-picker-groups">
-                {['Favorites', 'Recent'].map((name) => (
-                  <button key={name} onClick={() => { setGroup(name); setSubgroup(''); }}>
-                    <Icon name={name === 'Favorites' ? 'favorite' : 'recent'} className="family-icon" />{name}
-                  </button>
-                ))}
-                {groups.map((name) => (
-                  <button key={name} className={`family-${familyInfo(name).className}`}
-                    onClick={() => { setGroup(name); setSubgroup(''); }}>
-                    <Icon name={familyInfo(name).icon} className={`family-icon family-${familyInfo(name).className}`} />{name}
-                  </button>
-                ))}
-              </div>
-            ) : group && !subgroup && subgroups.length > 0 && !query.trim() ? (
-              <div className="sound-picker-groups">
-                {subgroups.map((name) => (
-                  <button key={name} onClick={() => setSubgroup(name)}>{name}</button>
-                ))}
-              </div>
-            ) : (
-              <div className="sound-picker-list">
-                {matchingSounds.map((sound) => (
-                  <div className={`sound-picker-item family-${familyInfo(soundLibraryGroup(sound)).className}${sound.id === soundId ? ' current' : ''}${isSynthSound(sound) ? ' synth' : ''}${unavailableSoundIds.has(sound.id) ? ' missing' : ''}${loadingSoundIds.has(sound.id) ? ' loading' : ''}`} key={sound.id}>
-                    <span>
-                      <strong><Icon name={familyInfo(soundLibraryGroup(sound)).icon} className={`family-icon family-${familyInfo(soundLibraryGroup(sound)).className}`} /> {sound.name}</strong>
-                      <small>
-                        {loadingSoundIds.has(sound.id) ? 'Loading sample… · ' : unavailableSoundIds.has(sound.id) ? 'Sample unavailable · ' : ''}
-                        {[soundLibraryGroup(sound), sound.subcategory, ...(sound.tags ?? [])].filter(Boolean).join(' · ')}
-                        {sound.assetAttribution ? ` · ${sound.assetAttribution}` : ''}
-                      </small>
-                    </span>
-                    <div className="sound-picker-actions">
-                      <button className="secondary" aria-label={`${favorites.includes(sound.id) ? 'Remove' : 'Add'} ${sound.name} ${favorites.includes(sound.id) ? 'from' : 'to'} favorites`}
-                        aria-pressed={favorites.includes(sound.id)} onClick={() => toggleFavorite(sound.id)}>
-                        <Icon name="favorite" className={`inline-icon${favorites.includes(sound.id) ? ' is-favorite' : ''}`} />
-                      </button>
-                      <button className="secondary" disabled={unavailableSoundIds.has(sound.id) || loadingSoundIds.has(sound.id)} onClick={() => onPreview(sound)}><Icon name="play" className="inline-icon" /> Preview</button>
-                      <button disabled={unavailableSoundIds.has(sound.id) || loadingSoundIds.has(sound.id)} onClick={() => chooseSound(sound)}>{sound.id === soundId ? 'Selected' : 'Select'}</button>
-                    </div>
-                  </div>
-                ))}
-                {!matchingSounds.length && (
-                  <p className="picker-empty" role="status">
-                    {group === 'Favorites' && !query.trim() ? <><Icon name="favorite" className="inline-icon" /> No favorites yet. Add sounds with the favorite button.</> :
-                      group === 'Recent' && !query.trim() ? <><Icon name="clock" className="inline-icon" /> No recent sounds yet. Selected sounds will appear here.</> :
-                        <><Icon name="search" className="inline-icon" /> No sounds match this search. Try another name, category, or tag.</>}
-                  </p>
-                )}
-              </div>
-            )}
-          </section>
-        </div>
-      )}
-    </>
+          </div>
+        )}
+      </section>
+    </div>
   );
 }

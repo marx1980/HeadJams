@@ -15,6 +15,12 @@ import { POWER_FADE_POINTS, blendGains, planSampledVoice, sanitizeBends, type De
 import { RoundRobin } from './sampler/selectRegion';
 import { CUT_FADE_SEC, VoiceTracker } from './sampler/voices';
 
+interface SampledNodes {
+  source: AudioBufferSourceNode;
+  blendSource?: AudioBufferSourceNode;
+  cut: GainNode;
+}
+
 export class Engine {
   private ctx?: AudioContext;
   private buffers = new Map<string, AudioBuffer>();
@@ -39,11 +45,13 @@ export class Engine {
   private roomBus?: GainNode;
   private roundRobin = new RoundRobin(1);
   private tracker = new VoiceTracker();
-  private sampledVoices = new Map<number, { source: AudioBufferSourceNode; blendSource?: AudioBufferSourceNode; cut: GainNode }>();
+  private sampledVoices = new Map<number, SampledNodes>();
   private nextVoiceId = 0;
   private regionBuffers = new WeakMap<Float32Array, AudioBuffer>();
   private metronome = false;
   private beatZeroAudibleMs: number | undefined;
+  /** Counts starts and stops, so a start that waits for instruments gives way to whatever comes after it. */
+  private startRequest = 0;
   playing = false;
 
   /** Click on every beat (accent on the bar) while playing, scheduled on the engine clock. */
@@ -198,16 +206,26 @@ export class Engine {
     for (const cut of cuts) {
       const victim = this.sampledVoices.get(cut.id);
       if (!victim) continue;
-      victim.cut.gain.setValueAtTime(1, cut.at);
-      victim.cut.gain.linearRampToValueAtTime(0, cut.at + CUT_FADE_SEC);
-      try { victim.source.stop(cut.at + CUT_FADE_SEC + 0.002); } catch { /* already stopped */ }
-      try { victim.blendSource?.stop(cut.at + CUT_FADE_SEC + 0.002); } catch { /* already stopped */ }
+      this.fadeVoice(victim, cut.at);
       this.sampledVoices.delete(cut.id);
     }
     const nodes = this.startSampledNodes(plan, start, voice.pan, this.master!);
     this.sendToRoom(nodes.panner, voice.room);
     nodes.source.onended = () => this.sampledVoices.delete(id);
     this.sampledVoices.set(id, { source: nodes.source, blendSource: nodes.blendSource, cut: nodes.cut });
+  }
+
+  private fadeVoice(voice: SampledNodes, at: number) {
+    voice.cut.gain.setValueAtTime(1, at);
+    voice.cut.gain.linearRampToValueAtTime(0, at + CUT_FADE_SEC);
+    try { voice.source.stop(at + CUT_FADE_SEC + 0.002); } catch { /* already stopped */ }
+    try { voice.blendSource?.stop(at + CUT_FADE_SEC + 0.002); } catch { /* already stopped */ }
+  }
+
+  /** Fade out the instrument notes still ringing after a stop, so the next thing to hear starts clean. */
+  cutVoices() {
+    if (this.ctx) for (const voice of this.sampledVoices.values()) this.fadeVoice(voice, this.ctx.currentTime);
+    this.sampledVoices.clear();
   }
 
   private buffer(def: SoundDef): AudioBuffer | undefined {
@@ -352,7 +370,8 @@ export class Engine {
     src.start(time, skipSec > 0 ? skipSec : 0);
   }
 
-  private stopPreview() {
+  /** Stop the sound or recording that is being previewed. */
+  stopPreview() {
     if (!this.ctx || !this.previewSource || !this.previewGain) return;
     const now = this.ctx.currentTime;
     this.previewGain.gain.cancelScheduledValues(now);
@@ -456,7 +475,8 @@ export class Engine {
     source.start(ctx.currentTime);
   }
 
-  async previewSample(sample: SampleData, volume = 0.8) {
+  /** Play a recording once; `onEnd` is called when it plays to its end. */
+  async previewSample(sample: SampleData, volume = 0.8, onEnd?: () => void) {
     const ctx = await this.ensureCtx();
     this.stopPreview();
     if (!sample.samples.length || sample.sampleRate <= 0) return;
@@ -472,6 +492,7 @@ export class Engine {
       if (this.previewSource === source) {
         this.previewSource = undefined;
         this.previewGain = undefined;
+        onEnd?.();
       }
     };
     this.previewSource = source;
@@ -553,9 +574,11 @@ export class Engine {
   /** Start playing, from song step `fromStep` (seek) or the beginning. */
   async start(fromStep = 0) {
     if (this.playing) return;
+    const request = ++this.startRequest;
     const ctx = await this.ensureCtx();
     if (this.instruments) await this.instruments.prepare(instrumentNeeds(this.getProject()));
-    if (this.playing) return;
+    // Stopped, or started with something else, while the instruments were loading.
+    if (this.playing || request !== this.startRequest) return;
     this.playing = true;
     this.beatZeroAudibleMs = undefined;
     this.roundRobin = new RoundRobin(this.getProject().seed);
@@ -602,6 +625,7 @@ export class Engine {
   }
 
   stop() {
+    this.startRequest++;
     this.playing = false;
     this.sched?.stop();
     window.clearInterval(this.timer);
