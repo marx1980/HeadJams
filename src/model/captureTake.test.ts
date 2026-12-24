@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { renderProject } from '../audio/render';
 import { instrumentNeeds } from '../audio/sampler/instrumentStore';
 import { diskStore } from '../audio/sampler/testing';
+import { recognizePitch } from '../library/pitchRecognition';
 import { localRecognitionAdapter } from '../library/recognitionAdapter';
 import { captureLabel, captureTake, placeTake, takePreview, voiceNotes, type CaptureChoice } from './captureTake';
 import { addChannel, createProject, MAX_CHANNELS, setLoopBars, totalSteps, updateChannel, type Project } from './project';
 import { addPersonalInstrument, personalAudio, personalManifest } from './personalInstrument';
+import { shiftTakeStart } from './takeStart';
 import type { DetectedNoteEvent, PercussionEvent, RecognitionResult } from './recognition';
 
 const STEP = 0.15; // one sixteenth at 100 BPM
@@ -61,6 +63,35 @@ describe('a recording after humming', () => {
     const preview = takePreview(p, take, choice)!;
     expect(totalSteps(preview)).toBe(16);
     expect(notesOf(preview).map(([step]) => step)).toEqual([0, 4, 8]);
+  });
+
+  describe('at its own speed', () => {
+    // The same tune at 75 BPM, half a second into the recording: a sixteenth is 0.2 s.
+    const slow = hum([[0, 60, 4], [4, 62, 4], [8, 64, 8], [16, 67, 4]].map(([step, pitch, steps]) => [(0.5 + step * 0.2) / STEP, pitch, steps * 0.2 / STEP]));
+    const own: CaptureChoice = { ...melody, speed: { bpm: 75.2, startSeconds: 0.5 } };
+
+    it('sets the speed of an empty project', () => {
+      const p = project();
+      const take = captureTake(p, 'recording', slow, 0.3, own)!;
+      const added = placeTake(p, take, own)!;
+      expect(added.bpm).toBe(75);
+      expect(notesOf(added, -1)).toEqual([[0, 60, 4], [4, 62, 4], [8, 64, 8], [16, 67, 4]]);
+      expect(takePreview(p, take, own)!.bpm).toBe(75);
+      expect(notesOf(takePreview(p, take, own))).toEqual(notesOf(added, -1));
+      expect(added.channels.at(-1)!.original!.offsetSec).toBeCloseTo(-0.5); // the recording starts with the notes
+    });
+
+    it('keeps to the speed of the tracks that are there', () => {
+      const p = placeTake(project(), captureTake(project(), 'first', tune, 0, melody)!, melody)!;
+      const take = captureTake(p, 'recording', slow, 0.3, own)!;
+      expect(takePreview(p, take, own)!.bpm).toBe(100);
+      const added = placeTake(p, take, own)!;
+      expect(added.bpm).toBe(100);
+      expect(notesOf(added, -1)).toEqual([[0, 60, 4], [4, 62, 4], [8, 64, 8], [16, 67, 4]]);
+      // Moving it later still reads it at the speed it was hummed at.
+      const moved = shiftTakeStart(added, added.recognitionTakes.at(-1)!.id, 2);
+      expect(notesOf(moved, -1).map(([step]) => step)).toEqual([2, 6, 10, 18]);
+    });
   });
 
   it('plays a beatbox on the chosen kit', () => {
@@ -123,6 +154,16 @@ describe('My voice', () => {
       manifests: new Map(audio.manifests.map((manifest) => [manifest.id, manifest])), regions: new Map(audio.regions.map((region) => [region.key, region])),
     });
     expect(await pitches(heard.left, 44100)).toEqual([60, 62, 64, 67, 64, 62, 60]);
+  });
+
+  it('is in tune with the other tracks when the hum was not', async () => {
+    const samples = sing([[60.4, 0.5], [64.4, 0.5], [67.4, 0.5], [64.4, 0.5], [60.4, 0.5]]);
+    const keys = voiceNotes({ samples, sampleRate }, await localRecognitionAdapter.recognize(samples, sampleRate, 'melody'));
+    expect(keys.map((key) => key.rootMidi)).toEqual([60, 64, 67]);
+    for (const key of keys) {
+      const [note] = recognizePitch(key.samples, key.sampleRate);
+      expect(Math.abs(note.rawPitch! - key.rootMidi)).toBeLessThan(0.12);
+    }
   });
 
   it('leaves out the slides between notes', () => {

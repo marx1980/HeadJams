@@ -1,7 +1,7 @@
 import { songSteps } from './tempo';
 import { mutedForDensity, type Density } from './songBuilder';
 import {
-  addArrangementClip, addPattern, arrangementLength, syncedPatterns, totalSteps, type ArrangementClip, type Channel, type Project,
+  addArrangementClip, addPattern, arrangementLength, isWritten, syncedPatterns, totalSteps, type ArrangementClip, type Channel, type Project,
 } from './project';
 
 /** The sections of a song: what the timeline shows, and editing them one at a time (Song › Edit sections). */
@@ -44,8 +44,7 @@ export function heardIn(part: Pick<SongPart, 'channels' | 'muted'>, channelId: s
   const channel = part.channels.find((item) => item.id === channelId);
   if (!channel || channel.mute || part.muted.includes(channelId)) return false;
   if (part.channels.some((item) => item.solo) && !channel.solo) return false;
-  return channel.steps.some(Boolean) || (channel.notes?.length ?? 0) > 0 || (channel.chordEvents?.length ?? 0) > 0
-    || Boolean(channel.lanes?.some((lane) => lane.steps.some(Boolean)));
+  return isWritten(channel);
 }
 
 /** The song step a part is at, 0–1 through it; undefined when another part plays. */

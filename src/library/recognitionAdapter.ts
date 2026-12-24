@@ -1,6 +1,6 @@
-import type { DetectedNoteEvent, PercussionEvent, RecognitionMode, RecognitionResult } from '../model/recognition';
+import type { PercussionEvent, RecognitionMode, RecognitionResult } from '../model/recognition';
 import { detectOnsets } from './beatboxRecognition';
-import { recognizePitchAsync } from './pitchRecognition';
+import { recognizePitchAsync, type HeardNotes } from './pitchRecognition';
 import { detectTempo } from './tempoDetection';
 
 export interface RecognitionProgress {
@@ -25,7 +25,7 @@ export interface PitchRecognitionEngine {
     sampleRate: number,
     mode: Extract<RecognitionMode, 'melody' | 'bass'>,
     options: { signal?: AbortSignal; onProgress?: (progress: number) => void },
-  ): Promise<DetectedNoteEvent[]>;
+  ): Promise<HeardNotes>;
 }
 
 export class LocalRecognitionAdapter implements RecognitionAdapter {
@@ -44,8 +44,8 @@ export class LocalRecognitionAdapter implements RecognitionAdapter {
     if (options.signal?.aborted) throw new DOMException('Recognition cancelled.', 'AbortError');
 
     options.onProgress?.({ progress: 0.35, message: mode === 'beat' ? 'Finding percussion onsets…' : 'Tracking pitch…' });
-    const events = mode === 'beat'
-      ? detectOnsets(samples, sampleRate)
+    const heard: { events: RecognitionResult['events']; tuning?: number } = mode === 'beat'
+      ? { events: detectOnsets(samples, sampleRate) }
       : await (this.pitchEngine
         ? this.pitchEngine.recognize(samples, sampleRate, mode, {
           signal: options.signal,
@@ -63,14 +63,15 @@ export class LocalRecognitionAdapter implements RecognitionAdapter {
     if (options.signal?.aborted) throw new DOMException('Recognition cancelled.', 'AbortError');
 
     options.onProgress?.({ progress: 0.8, message: 'Estimating tempo…' });
-    const percussion = mode === 'beat' ? events as PercussionEvent[] : [];
+    const percussion = mode === 'beat' ? heard.events as PercussionEvent[] : [];
     const tempo = detectTempo(samples, sampleRate, percussion);
     options.onProgress?.({ progress: 1, message: 'Recognition complete.' });
     return {
       mode,
       modelId: mode === 'beat' ? 'local-onset-classifier' : this.pitchEngine?.modelId ?? 'local-yin-pitch-tracker',
       modelVersion: mode === 'beat' ? '1' : this.pitchEngine?.modelVersion ?? '1',
-      events,
+      events: heard.events,
+      ...(heard.tuning === undefined ? {} : { tuning: heard.tuning }),
       ...(tempo.bpm === undefined ? {} : { detectedBpm: tempo.bpm }),
       tempoAlternatives: tempo.alternatives,
     };

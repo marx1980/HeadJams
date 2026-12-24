@@ -2,7 +2,7 @@ import { chordsInLoop, voice } from '../model/chordTrack';
 import { putInTrack } from '../model/arrangement';
 import { chordPitches, formatChordSymbol } from '../model/music';
 import {
-  addChannel, MAX_CHANNELS, removeChannel, updateChannel, type Channel, type NoteEvent, type Project,
+  addChannel, isWritten, MAX_CHANNELS, removeChannel, updateChannel, type Channel, type NoteEvent, type Project,
 } from '../model/project';
 import { setChordRow } from '../model/chordRow';
 import { channelRole } from '../model/songBuilder';
@@ -222,14 +222,12 @@ function drumSteps(style: BandStyle, version: BandVersionId, laneId: string, per
 const KINDS = { drums: 'drum-generation', bass: 'bass-generation', chords: 'chord-suggestions' } as const;
 const bandTrack = (project: Pick<Project, 'channels'>, part: BandPart) =>
   project.channels.find((channel) => channel.generatedMetadata?.band && channel.generatedMetadata.kind === KINDS[part]);
-const written = (channel: Channel) => channel.steps.some(Boolean) || channel.notes.length > 0 || (channel.chordEvents?.length ?? 0) > 0
-  || Boolean(channel.lanes?.some((lane) => lane.steps.some(Boolean)));
 
 /** The band in the loop: its style and what it plays; for a new one, the parts the loop doesn't have yet. */
 export function bandOf(project: Project): { style?: string; parts: BandPart[] } {
   const made = BAND_PARTS.map((part) => part.id).filter((part) => bandTrack(project, part));
   if (made.length) return { style: bandTrack(project, made[0]!)!.generatedMetadata!.band, parts: made };
-  const roles = new Set(project.channels.filter((channel) => !channel.mute && written(channel)).map((channel) => channelRole(project, channel)));
+  const roles = new Set(project.channels.filter((channel) => !channel.mute && isWritten(channel)).map((channel) => channelRole(project, channel)));
   return { parts: BAND_PARTS.map((part) => part.id).filter((part) => !roles.has(part)) };
 }
 

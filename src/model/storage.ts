@@ -215,6 +215,7 @@ function normalizeRecognitionTakes(value: unknown): RecognitionTake[] {
       mode: take.mode!,
       modelId: take.modelId,
       modelVersion: take.modelVersion,
+      ...(Number.isFinite(take.tuning) ? { tuning: Math.max(-0.5, Math.min(0.5, take.tuning!)) } : {}),
       createdAt: Number.isFinite(take.createdAt) ? take.createdAt! : 0,
       tempoBpm: take.tempoBpm!,
       ...(Number.isFinite(take.detectedBpm) ? { detectedBpm: take.detectedBpm } : {}),

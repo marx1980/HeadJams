@@ -18,6 +18,7 @@ export interface DetectedPitchBend {
 export interface DetectedNoteEvent {
   id: string;
   pitch: number;
+  /** The sung pitch before rounding, measured from the hum's own `tuning`. */
   rawPitch?: number;
   startSeconds: number;
   durationSeconds: number;
@@ -52,6 +53,8 @@ export interface RecognitionTake {
   mode: RecognitionMode;
   modelId: string;
   modelVersion: string;
+  /** Semitones the whole hum sat above (or below) concert pitch; undefined on beats and older takes. */
+  tuning?: number;
   createdAt: number;
   tempoBpm: number;
   detectedBpm?: number;
@@ -98,6 +101,8 @@ export interface RecognitionResult {
   modelId: string;
   modelVersion: string;
   events: RecognitionEvent[];
+  /** Semitones the whole hum sat above (or below) concert pitch; `events` are measured from there. */
+  tuning?: number;
   detectedBpm?: number;
   tempoAlternatives: number[];
 }

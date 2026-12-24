@@ -398,6 +398,10 @@ export function setNoteLength(p: Project, noteLength: NoteLength): Project {
   return { ...updated, noteLength };
 }
 
+/** Whether anything is written on a track. */
+export const isWritten = (channel: Channel): boolean => channel.steps.some(Boolean) || (channel.notes?.length ?? 0) > 0
+  || (channel.chordEvents?.length ?? 0) > 0 || Boolean(channel.lanes?.some((lane) => lane.steps.some(Boolean)));
+
 export function setBpm(p: Project, bpm: number): Project {
   return { ...p, bpm: Math.min(200, Math.max(40, Math.round(bpm) || p.bpm)) };
 }

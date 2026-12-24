@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CaptureResult } from '../audio/capture';
 import { DRUM_KITS_RECORDED_FIRST } from '../library/drumKits';
+import { humSpeeds } from '../library/humSpeed';
 import { captureLabel, captureTake, MY_VOICE, takePreview, type CaptureChoice } from '../model/captureTake';
 import { PERFORMANCE_MODES, type PerformanceMode } from '../model/performanceModes';
 import type { Channel, Project, SoundDef } from '../model/project';
 import type { RecognitionMode, RecognitionResult } from '../model/recognition';
+import { hasTempoMap } from '../model/tempo';
 import { Icon, type IconName } from './Icon';
 import { HeaderTile } from './Popover';
 import { SoundDialog, SoundIcon, TrackTitle } from './SoundPicker';
@@ -102,6 +104,8 @@ export function CaptureReview({
 }) {
   const [kind, setKind] = useState(guess);
   const [mode, setMode] = useState<PerformanceMode>('cleaned');
+  /** The speed picked for each kind; until then a hum that has its own is read at it. */
+  const [speeds, setSpeeds] = useState<Partial<Record<RecognitionMode, number>>>({});
   // The instrument is the user's choice: nothing is picked for them.
   const [soundId, setSoundId] = useState('');
   const [kitId, setKitId] = useState(KITS[0].id);
@@ -127,12 +131,16 @@ export function CaptureReview({
   const outcome = results[kind];
   const result = outcome === 'failed' ? undefined : outcome;
   const target = into && Boolean(into.lanes) === (kind === 'beat') ? into : undefined;
+  // Over one bar, or through tempo changes, there is only the project's own time.
+  const ownSpeeds = useMemo(() => result && bar === undefined && !hasTempoMap(project) ? humSpeeds(result.events, project.bpm) : [], [project, result, bar]);
+  const bpm = speeds[kind] ?? (ownSpeeds.length ? Math.round(ownSpeeds[0].bpm) : project.bpm);
+  const speed = ownSpeeds.find((own) => Math.round(own.bpm) === bpm);
   const choice = useMemo<CaptureChoice>(() => ({
-    kind, mode, bar, ...(target ? { into: target.id } : kind === 'beat' ? { kitId } : { soundId: soundId || undefined }),
-  }), [kind, mode, bar, target, kitId, soundId]);
-  const take = useMemo(() => result && captureTake(project, 'capture', result, capture.recordingOffsetSeconds ?? 0, { kind, mode, bar }),
-    [project, result, capture, kind, mode, bar]);
-  const sketch = useMemo(() => take && takePreview(project, take, { kind, mode, bar }), [project, take, kind, mode, bar]);
+    kind, mode, bar, speed, ...(target ? { into: target.id } : kind === 'beat' ? { kitId } : { soundId: soundId || undefined }),
+  }), [kind, mode, bar, speed, target, kitId, soundId]);
+  const take = useMemo(() => result && captureTake(project, 'capture', result, capture.recordingOffsetSeconds ?? 0, { kind, mode, bar, speed }),
+    [project, result, capture, kind, mode, bar, speed]);
+  const sketch = useMemo(() => take && takePreview(project, take, { kind, mode, bar, speed }), [project, take, kind, mode, bar, speed]);
   const chosen = Boolean(target || kind === 'beat' || soundId);
   const audible = useMemo(() => {
     if (!result || !take || !chosen) return undefined;
@@ -225,6 +233,14 @@ export function CaptureReview({
             onClick={() => setMode(item.id)}>{kind === 'beat' ? item.beatLabel : item.label}</button>
         ))}
       </div>
+      {ownSpeeds.length > 0 && (
+        <div className="segments capture-speeds" role="group" aria-label="Hummed at">
+          {[...new Set([project.bpm, ...ownSpeeds.map((own) => Math.round(own.bpm))])].sort((a, b) => a - b).map((value) => (
+            <button key={value} className={value === bpm ? 'on' : 'secondary'} aria-pressed={value === bpm}
+              onClick={() => setSpeeds((all) => ({ ...all, [kind]: value }))}>{value} BPM</button>
+          ))}
+        </div>
+      )}
       <div className="capture-actions">
         <button id="capture-play" className="secondary" onClick={() => setHeard(playing ? undefined : audible ? 'notes' : 'recording')}>
           <Icon name={playing ? 'stop' : 'play'} className="inline-icon" /> {playing ? 'Stop' : 'Play'}</button>
