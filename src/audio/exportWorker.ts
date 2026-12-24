@@ -1,3 +1,4 @@
+import { limitPeaks } from './limiter';
 import { renderProject } from './render';
 import { encodeWav } from './wav';
 import type { Project } from '../model/project';
@@ -14,10 +15,11 @@ interface ExportRequest {
 
 self.onmessage = (event: MessageEvent<ExportRequest>) => {
   const { project, samples, sampleRate, bitDepth, normalize, instruments } = event.data;
-  const { left, right } = renderProject(project, sampleRate, new Map(samples.map((sample) => [sample.id, sample])), instruments && {
+  const mix = renderProject(project, sampleRate, new Map(samples.map((sample) => [sample.id, sample])), instruments && {
     manifests: new Map(instruments.manifests.map((manifest) => [manifest.id, manifest])),
     regions: new Map(instruments.regions.map((region) => [region.key, region])),
   });
+  const { left, right } = normalize ? mix : limitPeaks(mix.left, mix.right, sampleRate);
   const wav = encodeWav(left, right, sampleRate, { bitDepth, normalize });
   self.postMessage(wav, { transfer: [wav] });
 };
