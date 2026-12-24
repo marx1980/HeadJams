@@ -20,7 +20,6 @@ export function AppearanceSettings({ theme, onThemeChange }: {
         <span style={{ background: selected.text }} />
         <p>{selected.label}</p>
       </div>
-      <p className="hint">Saved on this device; does not change your projects.</p>
     </>
   );
 }

@@ -59,6 +59,7 @@ import { decodeSong, songLink, songPayload } from '../model/songLink';
 import { recordVideo, videoSupported } from './videoExport';
 import type { VideoShape } from '../library/videoPlan';
 import { MidiInput } from './MidiInput';
+import { useSpaceBar } from './useSpaceBar';
 import { AppearanceSettings } from './AppearanceSettings';
 import { loadTheme, saveTheme, type ThemeId } from './themes';
 import { recordedMidiEvent, type MidiMessage, type RecordedMidiNote } from '../platform/midi';
@@ -72,6 +73,11 @@ import { Icon, type IconName } from './Icon';
 import '@fontsource/exo-2/700.css';
 import './styles.css';
 
+/** What a made track is, on its badge. */
+const GENERATED: Record<NonNullable<Channel['generatedMetadata']>['kind'], string> = {
+  'chord-suggestions': 'Chords', 'bass-generation': 'Bass', 'drum-generation': 'Drums', 'harmony-generation': 'Harmony',
+  'accompaniment-generation': 'Accompaniment', 'phrase-variation': 'Phrase',
+};
 const COLORS = Array.from({ length: 8 }, (_, index) => `var(--channel-${index + 1})`);
 const SEEN_KEY = 'musicmaker.tutorialSeen';
 const VIEW_KEY = 'musicmaker.view';
@@ -462,6 +468,8 @@ export function App() {
       if (engine.audioState !== 'running' && !await engine.resumeAudio()) flash('Audio blocked by the browser · tap Play again');
     }
   };
+  // While capturing, the loop belongs to the recording.
+  useSpaceBar(() => void togglePlay(), openMenu !== 'capture');
   /** Song › Play from: start at a bar, or jump there while the song is playing. */
   const playFrom = async (bar: number) => {
     const step = bar * projectRef.current.noteLength;
@@ -966,7 +974,6 @@ export function App() {
                   onChange={(e) => updatePrefs({ hints: e.target.checked })} /> Show first-visit hints</label>
                 <button className="secondary" onClick={() => { const empty = new Set<string>(); setDoneTutorials(empty); saveDone(empty); flash('Tutorial progress reset'); }}>Reset tutorial progress</button>
                 <h3>Audio and MIDI</h3>
-                <p className="hint">The last MIDI input you pick is remembered on this device.</p>
                 <button className="secondary" onClick={() => { localStorage.removeItem(MIDI_INPUT_KEY); flash('MIDI input forgotten'); }}>Forget MIDI input</button>
                 <label>Recording offset (ms)
                   <input id="recording-offset" type="number" min={-500} max={500} step={5} value={prefs.recordingOffsetMs}
@@ -985,7 +992,6 @@ export function App() {
                 <h3>Offline</h3>
                 <OfflineInstruments onMessage={flash} />
                 <h3>Data and privacy</h3>
-                <p className="hint">Projects, settings and recordings stay in this browser; nothing is uploaded.</p>
                 <button className="secondary" onClick={() => {
                   if (!window.confirm('Delete all saved sample audio? Projects keep their sound settings but samples will be missing.')) return;
                   void clearAllSamples().then(() => flash('Saved samples cleared'), () => flash('Could not clear samples'));
@@ -1099,7 +1105,7 @@ export function App() {
         <button id="capture-btn" className="capture-btn" aria-label="Capture" title="Capture"
           aria-haspopup="true" aria-expanded={openMenu === 'capture'} onClick={() => toggleMenu('capture')} />
       </nav>
-      {nudge === view && !tutorial && (
+      {nudge === view && !tutorial && !message && (
         <div className="toast nudge" role="status">New here? <button onClick={() => { setNudge(null); setOpenMenu('help'); }}>Try a tutorial</button>
           <button className="secondary" onClick={() => setNudge(null)}>Dismiss</button></div>
       )}
@@ -1152,10 +1158,7 @@ export function App() {
                       </div>
                       {c.generatedMetadata && (
                         <span className="generated-track-badge">
-                          Generated · {c.generatedMetadata.kind === 'bass-generation' ? 'Bass'
-                            : c.generatedMetadata.kind === 'harmony-generation' ? 'Harmony'
-                              : c.generatedMetadata.kind === 'accompaniment-generation' ? 'Accompaniment'
-                                : c.generatedMetadata.kind === 'phrase-variation' ? 'Phrase' : 'Chords'}
+                          Generated · {GENERATED[c.generatedMetadata.kind]}
                         </span>
                       )}
                       {!c.lanes && (

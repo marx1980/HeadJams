@@ -202,7 +202,7 @@ button.on { background: var(--color, var(--accent)); color: var(--accent-contras
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--card-radius); padding: 12px; margin: 12px 0; display: flex; flex-direction: column; gap: 8px; box-shadow: var(--card-shadow); }
 .toast button { position: relative; margin-left: 8px; min-height: 32px; padding: 2px 12px; background: var(--surface); color: var(--text); }
 .toast button::after { position: absolute; inset: -6px -4px; content: ''; }
-.toast { position: fixed; z-index: 30; top: 10px; right: 10px; display: flex; align-items: center; background: var(--success); color: var(--success-contrast); padding: 8px 14px; border-radius: var(--control-radius); }
+.toast { position: fixed; z-index: 30; right: 10px; bottom: calc(12px + env(safe-area-inset-bottom)); left: 10px; box-sizing: border-box; width: fit-content; margin: 0 auto; display: flex; align-items: center; background: var(--success); color: var(--success-contrast); padding: 8px 14px; border-radius: var(--control-radius); }
 .hint { opacity: 0.7; }
 .library-heading, .library-filters, .sound-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .library-heading { justify-content: space-between; }
@@ -361,6 +361,7 @@ select.chip { display: block; background-image: none; text-align: center; text-a
 @media (max-width: 640px) {
   .app { padding-bottom: calc(var(--tab-bar) + 16px + env(safe-area-inset-bottom)); }
   .tabs { position: fixed; top: auto; bottom: 0; left: 0; right: 0; z-index: 9; padding: 0 max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px, env(safe-area-inset-left)); border-top: 1px solid var(--border); background: var(--surface); }
+  .toast { bottom: calc(var(--tab-bar) + 12px + env(safe-area-inset-bottom)); }
   .tab-list { height: calc(var(--tab-bar) - 1px); border-radius: 0; }
   .tab-list button { flex-direction: column; gap: 3px; }
   .capture-btn { top: 9px; width: 58px; height: 58px; }
@@ -447,8 +448,8 @@ select.chip { display: block; background-image: none; text-align: center; text-a
 .effect-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
 .effect-controls label { min-width: 0; }
 .effect-controls select { width: 100%; box-sizing: border-box; height: 40px; }
-.toast.nudge { top: auto; bottom: calc(var(--tab-bar) + 12px + env(safe-area-inset-bottom)); }
-.toast.nudge button { margin-left: 8px; background: var(--surface); color: var(--text); }
+/* Where the bottom of the screen is in use, under the header. */
+.app:is([data-tutorial], :has(.notes-screen)) .toast { top: calc(64px + env(safe-area-inset-top)); bottom: auto; }
 .performance-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .performance-modes button { min-height: 40px; }
 /* Capture (hum.md H1) */
@@ -905,7 +906,7 @@ select.chip { display: block; background-image: none; text-align: center; text-a
   .tab-list button:nth-child(4) { grid-row: 5; }
   .tab-label { font-size: .75rem; }
   .capture-btn { left: calc(50% + env(safe-area-inset-left) / 2); top: 50%; width: 48px; height: 48px; transform: translate(-50%, -50%); }
-  .toast.nudge { bottom: 12px; }
+  .toast { bottom: calc(12px + env(safe-area-inset-bottom)); left: calc(76px + env(safe-area-inset-left)); }
 }
 /* The tutorial panel stands above the tab bar on phones: Capture and the tabs stay in reach. */
 @media (max-width: 640px) and (min-height: 481px) { .tutorial-overlay { bottom: calc(var(--tab-bar) + env(safe-area-inset-bottom)); padding-bottom: 10px; } }
