@@ -23,17 +23,18 @@ export function shiftTakeStart(project: Project, takeId: string, steps: number):
   if (!take || !take.channelIds.length || !Number.isInteger(steps) || !steps) return project;
   const total = (take.startShiftSteps ?? 0) + steps;
   if (Math.abs(total) > MAX_START_SHIFT) return project;
-  const step = stepDuration(project.bpm, project.noteLength);
+  // A take is read at the speed it was hummed at, which need not be the project's.
+  const step = stepDuration(take.tempoBpm, project.noteLength);
   const seconds = steps * step;
   const loopSeconds = totalSteps(project) * step;
   const moved = {
     ...take,
     originalEvents: shiftEvents(take.originalEvents, seconds, loopSeconds),
     quantisedEvents: shiftEvents(take.quantisedEvents, seconds, loopSeconds),
-    alignmentSeconds: (take.alignmentSeconds ?? 0) + seconds,
+    alignmentSeconds: (take.alignmentSeconds ?? 0) + steps * stepDuration(project.bpm, project.noteLength),
     ...(total ? { startShiftSteps: total } : { startShiftSteps: undefined }),
   };
-  return applyRecognitionTake(project, moved, project.bpm) ?? project;
+  return applyRecognitionTake(project, moved) ?? project;
 }
 
 /**

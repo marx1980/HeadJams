@@ -21,6 +21,12 @@ export const PITCH_RANGE: Record<'melody' | 'bass', { min: number; max: number }
 export const HEARD_RMS = 0.004;
 export const PITCH_CONFIDENCE = 0.35;
 
+export interface HeardNotes {
+  events: DetectedNoteEvent[];
+  /** Semitones the whole hum sat above (or below) concert pitch; the notes are measured from there. */
+  tuning: number;
+}
+
 function median(values: number[]): number {
   if (!values.length) return 0;
   const sorted = [...values].sort((a, b) => a - b);
@@ -96,32 +102,42 @@ function sungContour(group: PitchFrame[], startSeconds: number): { pitch: { time
   };
 }
 
-function makeEvents(frames: Array<PitchFrame | undefined>, frameDuration: number, peakRms: number): DetectedNoteEvent[] {
-  const output: DetectedNoteEvent[] = [];
+interface HeardNote {
+  frames: PitchFrame[];
+  pitch: number;
+  startSeconds: number;
+  durationSeconds: number;
+}
+
+/** Shorter than this is mostly a slide, longer than this says no more about the tuning. */
+const TUNING_SECONDS = { least: 0.15, full: 0.4 };
+/** How many notes' worth of evidence it takes to move a hum away from concert pitch: a few wobbly notes do not. */
+const TUNING_PULL = 2;
+
+/**
+ * How far a hum sits from concert pitch, from -0.5 to 0.5 semitones. People sing in tune with themselves, not with
+ * a piano: halfway between two keys, rounding each note on its own would send some up and some down.
+ */
+function singerTuning(notes: readonly Pick<HeardNote, 'pitch' | 'durationSeconds'>[]): number {
+  let across = 0;
+  let along = TUNING_PULL;
+  for (const { pitch, durationSeconds } of notes) {
+    if (durationSeconds < TUNING_SECONDS.least) continue;
+    const weight = Math.min(1, durationSeconds / TUNING_SECONDS.full);
+    across += weight * Math.sin(2 * Math.PI * pitch);
+    along += weight * Math.cos(2 * Math.PI * pitch);
+  }
+  return Math.atan2(across, along) / (2 * Math.PI);
+}
+
+function makeEvents(frames: Array<PitchFrame | undefined>, frameDuration: number, peakRms: number, tune: boolean): HeardNotes {
+  const notes: HeardNote[] = [];
   let group: PitchFrame[] = [];
   const flush = () => {
     if (!group.length) return;
-    const pitch = Math.round(median(group.map((frame) => frame.pitch)));
-    const halfWindow = frameDuration / 2;
     const startSeconds = group[0].startSeconds;
-    const endSeconds = group[group.length - 1].time + halfWindow;
-    const durationSeconds = endSeconds - startSeconds;
-    if (durationSeconds >= 0.065) {
-      const pitchBend = group
-        .filter((frame, index) => index % 3 === 0 && Math.abs(frame.pitch - pitch) >= 0.2)
-        .map((frame) => ({ time: Math.max(0, frame.time - startSeconds), value: frame.pitch - pitch }));
-      output.push({
-        id: `note-${output.length + 1}`,
-        pitch: Math.max(0, Math.min(127, pitch)),
-        rawPitch: Math.max(0, Math.min(127, median(group.map((frame) => frame.pitch)))),
-        startSeconds,
-        durationSeconds,
-        velocity: Math.max(0.05, Math.min(1, median(group.map((frame) => frame.rms)) / Math.max(peakRms, 0.01))),
-        confidence: median(group.map((frame) => frame.confidence)),
-        ...(pitchBend.length ? { pitchBend } : {}),
-        ...(group.length >= 4 ? { sung: sungContour(group, startSeconds) } : {}),
-      });
-    }
+    const durationSeconds = group[group.length - 1].time + frameDuration / 2 - startSeconds;
+    if (durationSeconds >= 0.065) notes.push({ frames: group, pitch: median(group.map((frame) => frame.pitch)), startSeconds, durationSeconds });
     group = [];
   };
 
@@ -147,7 +163,27 @@ function makeEvents(frames: Array<PitchFrame | undefined>, frameDuration: number
     group.push(frame);
   }
   flush();
-  return output;
+
+  const tuning = tune ? singerTuning(notes) : 0;
+  const events = notes.map((note, index): DetectedNoteEvent => {
+    const rawPitch = note.pitch - tuning;
+    const pitch = Math.round(rawPitch);
+    const pitchBend = note.frames
+      .map((frame) => ({ time: Math.max(0, frame.time - note.startSeconds), value: frame.pitch - tuning - pitch }))
+      .filter((point, at) => at % 3 === 0 && Math.abs(point.value) >= 0.2);
+    return {
+      id: `note-${index + 1}`,
+      pitch: Math.max(0, Math.min(127, pitch)),
+      rawPitch: Math.max(0, Math.min(127, rawPitch)),
+      startSeconds: note.startSeconds,
+      durationSeconds: note.durationSeconds,
+      velocity: Math.max(0.05, Math.min(1, median(note.frames.map((frame) => frame.rms)) / Math.max(peakRms, 0.01))),
+      confidence: median(note.frames.map((frame) => frame.confidence)),
+      ...(pitchBend.length ? { pitchBend } : {}),
+      ...(note.frames.length >= 4 ? { sung: sungContour(note.frames, note.startSeconds) } : {}),
+    };
+  });
+  return { events, tuning };
 }
 
 function analyseFrames(
@@ -155,7 +191,8 @@ function analyseFrames(
   analysisRate: number,
   mode: Extract<RecognitionMode, 'melody' | 'bass'>,
   rawFrames: Array<ReturnType<typeof detectFramePitch> | undefined>,
-): DetectedNoteEvent[] {
+  tune: boolean,
+): HeardNotes {
   const peakRms = Math.max(0, ...rawFrames.flatMap((frame) => frame ? [frame.rms] : []));
   const threshold = Math.max(HEARD_RMS, peakRms * 0.015);
   const frames = rawFrames.map((frame, index): PitchFrame | undefined => {
@@ -172,7 +209,7 @@ function analyseFrames(
       startSeconds: onsetSample / analysisRate,
     };
   });
-  return makeEvents(frames, FRAME_SIZE / analysisRate, peakRms);
+  return makeEvents(frames, FRAME_SIZE / analysisRate, peakRms, tune);
 }
 
 function prepareAnalysis(
@@ -185,6 +222,7 @@ function prepareAnalysis(
   return analysis.length < FRAME_SIZE ? undefined : { analysis, analysisRate };
 }
 
+/** The notes at concert pitch, for finding what note a sound is. A hum is heard with `recognizePitchAsync`. */
 export function recognizePitch(
   samples: Float32Array,
   sampleRate: number,
@@ -202,18 +240,19 @@ export function recognizePitch(
     const detected = detectFramePitch(frame, analysisRate, min, max);
     rawFrames.push(detected);
   }
-  return analyseFrames(analysis, analysisRate, mode, rawFrames);
+  return analyseFrames(analysis, analysisRate, mode, rawFrames, false).events;
 }
 
+/** The notes of a hum, tuned to whoever hummed it. */
 export async function recognizePitchAsync(
   samples: Float32Array,
   sampleRate: number,
   mode: Extract<RecognitionMode, 'melody' | 'bass'>,
   signal?: AbortSignal,
   onProgress?: (progress: number) => void,
-): Promise<DetectedNoteEvent[]> {
+): Promise<HeardNotes> {
   const prepared = prepareAnalysis(samples, sampleRate);
-  if (!prepared) return [];
+  if (!prepared) return { events: [], tuning: 0 };
   const { analysis, analysisRate } = prepared;
   const { min, max } = PITCH_RANGE[mode];
   const count = Math.floor((analysis.length - FRAME_SIZE) / HOP_SIZE) + 1;
@@ -227,5 +266,5 @@ export async function recognizePitchAsync(
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
   }
-  return analyseFrames(analysis, analysisRate, mode, rawFrames);
+  return analyseFrames(analysis, analysisRate, mode, rawFrames, true);
 }

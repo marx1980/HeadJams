@@ -116,7 +116,7 @@ export function RecognitionPanel({
 
   const applyMode = (performance: PerformanceMode) => {
     if (!activeTake) return;
-    const updated = applyPerformanceMode(activeTake, performance, project.bpm, project.noteLength, project.scaleRoot, project.scaleId);
+    const updated = applyPerformanceMode(activeTake, performance, activeTake.tempoBpm, project.noteLength, project.scaleRoot, project.scaleId);
     if (!onApply(updated)) return;
     setEventHistory((history) => [...history, activeTake.quantisedEvents]);
     setEnabled(updated.quantisation.enabled);

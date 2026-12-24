@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  MAX_CHANNELS, addChannel, addCustomSound, addNote, addSampleSound, duplicateChannel, removeChannel, setBpm,
+  MAX_CHANNELS, addChannel, addCustomSound, addNote, addSampleSound, duplicateChannel, removeChannel, isWritten, setBpm,
   toggleStep, toggleLaneStep, updateChannel,
   totalSteps, arrangementLength, gridStep, type Channel, type Project, type SoundDef, type SynthParams,
   createProject,
@@ -707,22 +707,22 @@ export function App() {
     const instrument = next.personalInstruments?.at(-1);
     if (!sound || !instrument) return undefined;
     instrumentStore.register(personalManifest(instrument), personalAudio(instrument,
-      new Map(notes.map((note, index) => [`voice-${index}`, { samples: note.samples, sampleRate: capture.sampleRate }]))));
+      new Map(notes.map((note, index) => [`voice-${index}`, { samples: note.samples, sampleRate: note.sampleRate }]))));
     return { project: next, soundId: sound.id };
   };
 
   const addCapture = async (capture: CaptureResult, choice: CaptureChoice, result: RecognitionResult | undefined) => {
     const label = captureLabel(projectRef.current, choice.kind);
-    const asSample = (samples: Float32Array): SampleData => ({
+    const asSample = (samples: Float32Array, sampleRate = capture.sampleRate): SampleData => ({
       id: globalThis.crypto?.randomUUID?.() ?? `sample-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
-      samples, originalSamples: samples, sampleRate: capture.sampleRate, recordedAt: Date.now(), source: 'mic', metadataVersion: 2,
+      samples, originalSamples: samples, sampleRate, recordedAt: Date.now(), source: 'mic', metadataVersion: 2,
     });
     const recording: SampleData = {
       ...asSample(capture.samples),
       ...(capture.recordingOffsetSeconds === undefined ? {} : { recordingOffsetSeconds: capture.recordingOffsetSeconds }),
     };
     const voice = result && choice.soundId === MY_VOICE
-      ? voiceNotes(capture, result).map((note) => ({ sample: asSample(note.samples), rootMidi: note.rootMidi })) : [];
+      ? voiceNotes(capture, result).map((note) => ({ sample: asSample(note.samples, note.sampleRate), rootMidi: note.rootMidi })) : [];
     // Keep the recording before anything else, so the idea is never lost.
     const kept = [recording, ...voice.map((note) => note.sample)];
     for (const sample of kept) await saveSample(sample);
@@ -1028,8 +1028,7 @@ export function App() {
         <CaptureSheet
           channels={project.channels.filter((channel) => !channel.lanes && findSound(project, channel.soundId)?.playbackMode !== 'one-shot')}
           beatChannels={project.channels.filter((channel) => channel.lanes)}
-          hasSound={project.channels.some((channel) => !channel.mute && (channel.steps.some(Boolean) || channel.notes.length > 0
-            || (channel.chordEvents?.length ?? 0) > 0 || (channel.lanes ?? []).some((lane) => lane.steps.some(Boolean))))}
+          hasSound={project.channels.some((channel) => !channel.mute && isWritten(channel))}
           project={project}
           startTap={async (metronome) => {
             engine.setMetronome(metronome);

@@ -54,6 +54,7 @@ export function createRecognitionTake(
     mode: result.mode,
     modelId: result.modelId,
     modelVersion: result.modelVersion,
+    ...(result.tuning === undefined ? {} : { tuning: result.tuning }),
     createdAt: Date.now(),
     tempoBpm: bpm,
     pitchCorrection: Math.max(0, Math.min(1, pitchCorrection)),
