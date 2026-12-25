@@ -4,6 +4,8 @@
  * (Google in Chrome, Apple in Safari) is used only when the user allows it in Settings.
  */
 
+import { microphoneOpens } from './audioSession';
+
 export type VoiceError = 'unsupported' | 'online-needed' | 'no-speech' | 'denied' | 'failed';
 
 interface RecognitionResultLike { 0: { transcript: string } }
@@ -64,6 +66,7 @@ export async function listenOnce(options: { lang: string; allowOnline: boolean; 
   recognition.interimResults = false;
   recognition.maxAlternatives = 1;
   if ('processLocally' in recognition || Recognition.available) recognition.processLocally = mode === 'local';
+  const microphoneCloses = microphoneOpens();
   const result = new Promise<string>((resolve, reject) => {
     let text = '';
     recognition.onresult = (event) => { text = Array.from(event.results).map((item) => item[0].transcript).join(' ').trim(); };
@@ -71,9 +74,14 @@ export async function listenOnce(options: { lang: string; allowOnline: boolean; 
       event.error === 'not-allowed' || event.error === 'service-not-allowed' ? 'denied'
         : event.error === 'no-speech' || event.error === 'aborted' ? 'no-speech'
           : event.error === 'language-not-supported' ? 'online-needed' : 'failed'));
-    recognition.onend = () => (text ? resolve(text) : reject(new VoiceFailure('no-speech')));
+    recognition.onend = () => { microphoneCloses(); if (text) resolve(text); else reject(new VoiceFailure('no-speech')); };
   });
-  recognition.start();
+  try {
+    recognition.start();
+  } catch (reason) {
+    microphoneCloses();
+    throw reason;
+  }
   return { stop: () => recognition.stop(), result };
 }
 

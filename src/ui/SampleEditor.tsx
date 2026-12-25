@@ -5,6 +5,7 @@ import {
   detectSampleTrim, processSample, type SampleProcessingSettings,
 } from '../library/sampleProcessing';
 import { LOOP_BARS, type SoundDef } from '../model/project';
+import { microphoneOpens } from '../platform/audioSession';
 import { Icon } from './Icon';
 
 interface DraftSample {
@@ -70,6 +71,7 @@ export function SampleEditor({
   const [targetNote, setTargetNote] = useState(69);
   const [detectedBpm, setDetectedBpm] = useState<number>();
   const streamRef = useRef<MediaStream | undefined>(undefined);
+  const microphoneClosesRef = useRef<(() => void) | undefined>(undefined);
   const recorderRef = useRef<MediaRecorder | undefined>(undefined);
   const chunksRef = useRef<Blob[]>([]);
   const clickContextRef = useRef<AudioContext | undefined>(undefined);
@@ -138,11 +140,18 @@ export function SampleEditor({
     oscillator.stop(context.currentTime + 0.04);
   };
 
+  const closeMicrophone = () => {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = undefined;
+    microphoneClosesRef.current?.();
+    microphoneClosesRef.current = undefined;
+  };
+
   useEffect(() => setRecordBars(loopBars), [loopBars]);
 
   useEffect(() => () => {
     clearRecordingTimers();
-    streamRef.current?.getTracks().forEach((track) => track.stop());
+    closeMicrophone();
     void clickContextRef.current?.close();
     onRecordStop();
   }, []);
@@ -232,6 +241,7 @@ export function SampleEditor({
       }
       // Noise suppression and automatic gain distort humming and hurt pitch tracking; echo cancellation stays on
       // to limit speaker bleed while the project plays.
+      microphoneClosesRef.current ??= microphoneOpens();
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { noiseSuppression: false, autoGainControl: false, echoCancellation: true },
       });
@@ -242,8 +252,7 @@ export function SampleEditor({
       recorder.ondataavailable = (event) => { if (event.data.size) chunksRef.current.push(event.data); };
       recorder.onstop = () => {
         void loadAudio(new Blob(chunksRef.current, { type: recorder.mimeType }), 'My recording', false, recordingOffsetRef.current);
-        stream.getTracks().forEach((track) => track.stop());
-        streamRef.current = undefined;
+        closeMicrophone();
         stopClick();
       };
       const session = ++recordingSessionRef.current;
@@ -278,8 +287,7 @@ export function SampleEditor({
         if (recorder.state === 'recording') recorder.stop();
       }, recordBars * 4 * beatMs);
     } catch (reason) {
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-      streamRef.current = undefined;
+      closeMicrophone();
       stopClick();
       setError(reason instanceof Error && !/permission/i.test(reason.message)
         ? reason.message
@@ -289,8 +297,7 @@ export function SampleEditor({
 
   const stopRecording = () => {
     if (countingIn) {
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-      streamRef.current = undefined;
+      closeMicrophone();
       stopClick();
       return;
     }

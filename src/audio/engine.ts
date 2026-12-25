@@ -14,6 +14,7 @@ import { ROOM_SEND, roomImpulse } from './room';
 import { POWER_FADE_POINTS, blendGains, planSampledVoice, sanitizeBends, type DecodedRegion, type SampledVoicePlan } from './sampler/sampledVoice';
 import { RoundRobin } from './sampler/selectRegion';
 import { CUT_FADE_SEC, VoiceTracker } from './sampler/voices';
+import { soundAsMusic } from '../platform/audioSession';
 
 /** How long a note placed or moved by hand sounds. */
 const HEARD_NOTE_SEC = 0.4;
@@ -262,6 +263,7 @@ export class Engine {
   }
 
   private async ensureCtx(): Promise<AudioContext> {
+    soundAsMusic();
     if (!this.ctx) {
       this.ctx = new AudioContext();
       this.setupEffects(this.ctx);
