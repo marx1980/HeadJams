@@ -9,7 +9,7 @@ import {
 import { TEMPLATES } from '../model/templates';
 import { loadProject, saveProject } from '../model/storage';
 import {
-  browserProjectLibrary, clearProjectLibrary, copyName, CURRENT_PROJECT_KEY, deleteNamedProject, listProjects, openNamedProject,
+  browserProjectLibrary, clearProjectLibrary, copyName, deleteNamedProject, listProjects, openNamedProject,
   projectJson, saveNamedProject, type SavedProjectEntry,
 } from '../model/projectLibrary';
 import { allSounds, findSound, STARTER_SOUNDS } from '../library/sounds';
@@ -62,6 +62,7 @@ import { decodeSong, songLink, songPayload } from '../model/songLink';
 import { recordVideo, videoSupported } from './videoExport';
 import type { VideoShape } from '../library/videoPlan';
 import { MidiInput } from './MidiInput';
+import { useProjectPlace } from './useProjectPlace';
 import { useSpaceBar } from './useSpaceBar';
 import { AppearanceSettings } from './AppearanceSettings';
 import { loadTheme, saveTheme, type ThemeId } from './themes';
@@ -249,30 +250,22 @@ export function App() {
   useEffect(() => { saveProject(project); }, [project]);
 
   // Named projects: the working project autosaves; Save stores it under its name in the library.
-  const [projectId, setProjectIdState] = useState<string | undefined>(() => {
-    try { return localStorage.getItem(CURRENT_PROJECT_KEY) ?? undefined; } catch { return undefined; }
-  });
-  const setProjectId = (id: string | undefined) => {
-    setProjectIdState(id);
-    try { if (id) localStorage.setItem(CURRENT_PROJECT_KEY, id); else localStorage.removeItem(CURRENT_PROJECT_KEY); } catch { /* storage unavailable */ }
-  };
-  const [savedJson, setSavedJson] = useState<string>();
+  const place = useProjectPlace(project);
+  const { id: projectId, dirty } = place;
   const [savedProjects, setSavedProjects] = useState<SavedProjectEntry[]>([]);
   const refreshProjects = () => { void listProjects(browserProjectLibrary).then(setSavedProjects, () => setSavedProjects([])); };
   useEffect(() => {
     refreshProjects();
-    if (projectId) void openNamedProject(browserProjectLibrary, projectId).then((saved) => setSavedJson(saved?.json), () => undefined);
+    if (projectId) void openNamedProject(browserProjectLibrary, projectId).then((saved) => place.holds(projectId, saved?.json), () => undefined);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const dirty = useMemo(() => !projectId || savedJson !== projectJson(project), [project, projectId, savedJson]);
   const confirmLeave = () => !dirty || !project.channels.some(isWritten) || window.confirm('Leave this project? Unsaved changes are lost.');
   const saveNamed = async (asNew: boolean) => {
     try {
       const target = asNew ? { ...project, name: copyName(project.name, savedProjects.map((entry) => entry.name)) } : project;
-      const { id } = await saveNamedProject(browserProjectLibrary, target, asNew ? undefined : projectId);
-      if (asNew) setProject(target);
-      setProjectId(id);
-      setSavedJson(projectJson(target));
+      const { id, json } = await saveNamedProject(browserProjectLibrary, target, asNew ? undefined : projectId);
+      if (asNew) { beginProject(id); setProject(target); } else place.saved(id);
+      place.holds(id, json);
       refreshProjects();
       emit('save');
       keepStorage();
@@ -281,8 +274,15 @@ export function App() {
       flash('Could not save · storage full?');
     }
   };
+  /** Another project comes on screen; what was there stays a step for Undo. */
+  const beginProject = (savedId?: string) => {
+    window.clearTimeout(historyTimerRef.current);
+    history.commit(projectRef.current);
+    place.begin(savedId);
+  };
   /** Show an opened project; the user's own recorded sounds stay available in every project. */
-  const showOpened = (project: Project) => {
+  const showOpened = (project: Project, savedId?: string) => {
+    beginProject(savedId);
     engine.stop();
     auditionRef.current = undefined;
     const own = projectRef.current.customSounds.filter((sound) => sound.assetSource === 'user-sample'
@@ -314,8 +314,6 @@ export function App() {
       for (const sample of samples) loaded.set(sample.id, sample);
       sampleDataRef.current = loaded;
       setSampleData(loaded);
-      setProjectId(undefined);
-      setSavedJson(undefined);
       showOpened(opened);
       keepStorage();
     } catch {
@@ -327,24 +325,22 @@ export function App() {
     if (!confirmLeave()) return;
     const saved = await openNamedProject(browserProjectLibrary, id).catch(() => undefined);
     if (!saved) { flash('Could not open project'); refreshProjects(); return; }
-    const opened = showOpened(saved.project);
-    setProjectId(id);
-    setSavedJson(opened === saved.project ? saved.json : projectJson(opened));
+    const opened = showOpened(saved.project, id);
+    place.holds(id, opened === saved.project ? saved.json : projectJson(opened));
   };
   const newProject = () => {
     if (!confirmLeave()) return;
     engine.stop();
     auditionRef.current = undefined;
     const fresh = createProject('Untitled');
+    beginProject();
     setProject({ ...fresh, customSounds: projectRef.current.customSounds.filter((sound) => sound.assetSource === 'user-sample') });
-    setProjectId(undefined);
-    setSavedJson(undefined);
     closeMenu();
   };
   const removeSaved = async (entry: SavedProjectEntry) => {
     if (!window.confirm(`Delete ${entry.name}?`)) return;
     await deleteNamedProject(browserProjectLibrary, entry.id).catch(() => undefined);
-    if (entry.id === projectId) { setProjectId(undefined); setSavedJson(undefined); }
+    place.forget(entry.id);
     refreshProjects();
   };
 
@@ -385,15 +381,21 @@ export function App() {
     historyTimerRef.current = window.setTimeout(() => history.commit(projectRef.current), 400);
     return () => window.clearTimeout(historyTimerRef.current);
   }, [project, history]);
+  /** Undo and redo can also lead into the project that was open before. */
+  const bringBack = useRef<(project: Project) => void>(() => undefined);
+  bringBack.current = (before) => {
+    if (place.returnTo(before)) { engine.stop(); auditionRef.current = undefined; flash(`${before.name.trim() || 'Untitled'} opened`); }
+    setProject(before);
+  };
   const undo = useCallback(() => {
     window.clearTimeout(historyTimerRef.current);
     const previous = history.undo(projectRef.current);
-    if (previous) { engineRef.current?.stopLiveNotes(); setProject(previous); setMessage(''); }
+    if (previous) { engineRef.current?.stopLiveNotes(); setMessage(''); bringBack.current(previous); }
   }, [history]);
   const redo = useCallback(() => {
     window.clearTimeout(historyTimerRef.current);
     const next = history.redo(projectRef.current);
-    if (next) setProject(next);
+    if (next) bringBack.current(next);
   }, [history]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -818,9 +820,8 @@ export function App() {
     if (!t) return;
     if (project.channels.some(isWritten) && !window.confirm('Replace this project with the template?')) return;
     engine.stop();
+    beginProject();
     setProject({ ...t.make(), customSounds: project.customSounds });
-    setProjectId(undefined);
-    setSavedJson(undefined);
     emit('template');
     flash(`${t.label} loaded`, true);
   };
@@ -1073,10 +1074,9 @@ export function App() {
                 try { localStorage.setItem('musicmaker.project.beforeLink', JSON.stringify(projectRef.current)); } catch { /* storage full */ }
                 const own = projectRef.current.customSounds.filter((sound) => sound.assetSource === 'user-sample'
                   && !incoming.customSounds.some((item) => item.id === sound.id));
+                beginProject();
                 setProject({ ...incoming, customSounds: [...incoming.customSounds, ...own] });
                 localStorage.setItem(SEEN_KEY, '1');
-                setProjectId(undefined);
-                setSavedJson(undefined);
                 setIncomingPlaying(false);
                 setIncoming(undefined);
                 closeMenu();
@@ -1148,7 +1148,7 @@ export function App() {
       {message && <div className="toast" role="status">{message}
         {toastBand && <button onClick={() => { setMessage(''); setSongEditing(false); setSongSheet('band'); setView('song'); }}>Band</button>}
         {toastSend && <button onClick={() => { setMessage(''); void sendFile(toastSend, true); }}>Send</button>}
-        {toastUndo && <button onClick={() => { undo(); setMessage(''); }}>Undo</button>}</div>}
+        {toastUndo && <button onClick={undo}>Undo</button>}</div>}
 
 
       <nav className={`tabs${covered}`} aria-label="Screens" {...behind}>
