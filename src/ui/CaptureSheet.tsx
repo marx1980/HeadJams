@@ -16,8 +16,8 @@ import type { NoteEvent } from '../model/project';
 import type { Rhythm } from '../library/tapRhythm';
 import type { RhythmUse } from '../model/rhythmUse';
 
-type Part = 'auto' | RecognitionMode | 'tap' | 'draw';
-const PARTS: { id: Part; label: string }[] = [
+export type CapturePart = 'auto' | RecognitionMode | 'tap' | 'draw';
+const PARTS: { id: CapturePart; label: string }[] = [
   { id: 'auto', label: 'Auto' },
   { id: 'melody', label: 'Hum melody' },
   { id: 'bass', label: 'Hum bass' },
@@ -37,8 +37,10 @@ type Review = ComponentProps<typeof CaptureReview>;
  * Harmony open their Song tools.
  */
 export function CaptureSheet({
-  channels, beatChannels, hasSound, start, stop, onOpenSong, project, startTap, beatZeroMs, onUseRhythm, onUseDrawn, onAudition, onClose, ...review
+  startWith = 'auto', channels, beatChannels, hasSound, start, stop, onOpenSong, project, startTap, beatZeroMs, onUseRhythm, onUseDrawn, onAudition, onClose, ...review
 }: Omit<Review, 'capture' | 'guess' | 'into' | 'bar' | 'onAgain'> & {
+  /** The part it opens with. */
+  startWith?: CapturePart;
   /** Channels a melody or bass can be captured into. */
   channels: Channel[];
   /** Kit channels a beatbox can be captured into. */
@@ -57,7 +59,7 @@ export function CaptureSheet({
   onUseDrawn: (notes: NoteEvent[]) => void;
 }) {
   const [phase, setPhase] = useState<Phase>('idle');
-  const [part, setPart] = useState<Part>('auto');
+  const [part, setPart] = useState<CapturePart>(startWith);
   const [into, setInto] = useState('new');
   const [bar, setBar] = useState('all');
   const barIndex = bar !== 'all' && Number(bar) < project.loopBars ? Number(bar) : undefined;
@@ -134,7 +136,7 @@ export function CaptureSheet({
         <>
           <div className="capture-options">
             <label>Part
-              <select id="capture-part" value={part} onChange={(event) => setPart(event.target.value as Part)}>
+              <select id="capture-part" value={part} onChange={(event) => setPart(event.target.value as CapturePart)}>
                 {PARTS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
               </select>
             </label>

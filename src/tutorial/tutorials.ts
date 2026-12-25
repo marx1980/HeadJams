@@ -70,7 +70,9 @@ export const GROUPS: Record<TutorialTab, string[]> = {
   global: ['Basics', 'Export', 'Privacy & offline'],
 };
 
-export const countNotes = (p: Project): number => p.channels.reduce((n, c) => n + c.steps.filter(Boolean).length, 0);
+/** The grids of a track: its own, or one for every drum of a kit. */
+const grids = (channel: Project['channels'][number]) => [channel.steps, ...(channel.lanes ?? []).map((lane) => lane.steps)];
+export const countNotes = (p: Project): number => p.channels.flatMap(grids).reduce((n, steps) => n + steps.filter(Boolean).length, 0);
 const countPianoNotes = (p: Project): number => p.channels.reduce((n, channel) => n + (channel.notes?.length ?? 0), 0);
 
 const anyChannel = (s: TutorialState, f: (c: Project['channels'][number], b: Project['channels'][number] | undefined) => boolean): boolean =>
@@ -97,14 +99,17 @@ export const FEATURES: { id: string; label: string }[] = [
   { id: 'track-pattern', label: 'Track pattern tools (Length, Steps, Insert and Remove step, Fill, Copy and Paste)' },
 ];
 
+/** A project that began with a hum has notes but no squares yet. */
+const NO_GRID = 'Tap Add track first.';
+
 export const TUTORIALS: Tutorial[] = [
   {
     id: 'first-beat', title: '1. Make your first beat', tab: 'beat', group: 'Grid & timing', level: 'beginner', estMinutes: 1,
     summary: 'Place beats in the grid and hear them loop.', features: ['beat-grid'], doneMessage: 'You made a beat! 🎉',
     steps: [
-      { view: 'beat', text: 'Tap a square in the grid to place a beat.', target: '.step', done: (s) => countNotes(s.project) > countNotes(s.base) },
+      { view: 'beat', text: 'Tap a square in the grid to place a beat.', target: '.step', fallback: NO_GRID, done: (s) => countNotes(s.project) > countNotes(s.base) },
       { text: 'Press Play to hear it loop.', target: '#play-btn', done: (s) => s.events.has('play') },
-      { view: 'beat', text: 'Add a few more beats while it plays. Tap again to remove one.', target: '.step', done: (s) => countNotes(s.project) >= countNotes(s.base) + 3 },
+      { view: 'beat', text: 'Add a few more beats while it plays. Tap again to remove one.', target: '.step', fallback: NO_GRID, done: (s) => countNotes(s.project) >= countNotes(s.base) + 3 },
     ],
   },
   {
@@ -120,7 +125,8 @@ export const TUTORIALS: Tutorial[] = [
     summary: 'Make your loop 1, 2 or 4 bars long.', features: ['loops'], doneMessage: 'Your loop is longer now.',
     steps: [
       { view: 'beat', text: 'Choose how many bars your loop lasts.', target: '#loop-bars', done: (s) => s.project.loopBars !== s.base.loopBars },
-      { view: 'beat', text: 'Place a beat in the new bars (on a phone, › above the tracks shows the next bar).', target: '.step', done: (s) => s.project.channels.some((c) => c.steps.some((on, i) => on && i >= s.project.noteLength)) },
+      { view: 'beat', text: 'Place a beat in the new bars (on a phone, › above the tracks shows the next bar).', target: '.step', fallback: NO_GRID,
+        done: (s) => s.project.channels.flatMap(grids).some((steps) => steps.some((on, i) => on && i >= s.project.noteLength)) },
       { text: 'Press Play. The playhead loops back to the start.', target: '#play-btn', done: (s) => s.events.has('play') },
     ],
   },
@@ -130,7 +136,7 @@ export const TUTORIALS: Tutorial[] = [
     doneMessage: 'Program one bar and let it repeat.',
     steps: [
       { view: 'beat', trackTools: 'first', text: 'Tap ⋯ on a track, then Pattern, to open its pattern tools.', target: '[aria-label^="Pattern tools for"]', done: (s) => s.events.has('pattern-tools') },
-      { view: 'beat', text: 'Choose a shorter Length. That part of the grid repeats across the whole loop.', target: '.track-tools [aria-label^="Length of"]', trackTools: 'pattern',
+      { view: 'beat', text: 'Choose a shorter Length. That part of the grid repeats across the whole loop.', target: '.track-tools [aria-label^="Length of"]', trackTools: 'pattern', fallback: NO_GRID,
         done: (s) => anyChannel(s, (c, b) => c.lengthSteps !== b?.lengthSteps) },
       { view: 'beat', text: 'Choose fewer Steps (1/8 or 1/4) for bigger squares. Hits between squares stay and show as a dot.', target: '[aria-label^="Steps of"]', trackTools: 'pattern',
         done: (s) => anyChannel(s, (c, b) => c.viewSteps !== b?.viewSteps) },

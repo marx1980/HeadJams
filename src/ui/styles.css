@@ -411,6 +411,7 @@ select.chip { display: block; background-image: none; text-align: center; text-a
 @media (max-width: 899px) { .covered { display: none !important; } }
 @media (min-width: 900px) {
   .header-tile, .header-tile.tutorial-menu { position: fixed; z-index: 6; top: 56px; right: max(12px, calc((100vw - 1500px) / 2 + 12px)); width: 420px; margin: 0; max-height: calc(100vh - 72px); box-shadow: 0 12px 40px #0009; }
+  .header-tile.start-tile { top: 112px; right: auto; left: calc(50% - 210px); }
 }
 
 /* Library, Song and Sound layout: two-column grids, 40px controls */
@@ -452,6 +453,13 @@ select.chip { display: block; background-image: none; text-align: center; text-a
 .app:is([data-tutorial], :has(.notes-screen)) .toast { top: calc(64px + env(safe-area-inset-top)); bottom: auto; }
 .performance-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .performance-modes button { min-height: 40px; }
+/* First visit */
+.header-tile.start-tile { margin-inline: auto; }
+.start-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.start-ways .instrument-tile { height: 88px; gap: 4px; font-size: 1rem; line-height: 20px; }
+.start-ways .instrument-tile .family-icon { width: 40px; height: 40px; }
+.start-ways #start-hum { grid-column: 1 / -1; height: 120px; font-size: 1.25rem; font-weight: 700; line-height: 24px; }
+.start-ways #start-hum .family-icon { width: 56px; height: 56px; color: var(--accent); }
 /* Capture (hum.md H1) */
 .capture-main .inline-icon { color: var(--danger, #e5484d); }
 .capture-main.recording .inline-icon { color: inherit; }

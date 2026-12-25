@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   addArrangementClip, addChannel, addChordEvent, addCustomSound, addNote, addPattern, addSampleSound, arrangementLength, audibleChannels,
-  channelsForPlaybackStep, createChannel, createProject, gridStep, removeArrangementClip, removeChannel, removeNote, removePattern, selectPattern,
+  channelsForPlaybackStep, createChannel, createProject, dropStarter, gridStep, removeArrangementClip, removeChannel, removeNote, removePattern, selectPattern,
   scaleChannelNoteDurations, setBpm, setEffects, setLoopBars, setNoteLength, setScale, setSwingTemplate, shiftChannelNotes,
-  removeChordEvent, setStepEventMetadata, toggleStep, totalSteps, transposeChannelNotes, updateChannel, MAX_CHANNELS,
+  removeChordEvent, setStepEventMetadata, toggleStep, totalSteps, transposeChannelNotes, updateChannel, MAX_CHANNELS, type Project,
 } from './project';
 import {
   addGeneratedArrangementChannel, addGeneratedBassChannel, addGeneratedChordChannel,
@@ -296,6 +296,24 @@ describe('project model', () => {
     expect(p.channels[2]).toMatchObject({ id: accompanimentId, name: 'Rock accompaniment' });
     expect(p.channels[1].id).toBe(harmonyId);
     expect(p.channels[0].notes).toMatchObject([sourceNote]);
+  });
+  it('drops the empty Kick of a new project when the first part arrives', () => {
+    const fresh = createProject();
+    const names = (before: Project, change: (p: Project) => Project) => dropStarter(before, change(before)).channels.map((channel) => channel.name);
+    const tune = (p: Project) => {
+      const added = addChannel(p, 'Melody 1', 'grand-piano');
+      return addNote(added, added.channels.at(-1)!.id, { id: 'n', step: 0, pitch: 60, durationSteps: 4 });
+    };
+    expect(names(fresh, tune)).toEqual(['Melody 1']);
+    // Also when the tune makes the loop longer.
+    expect(names(fresh, (p) => tune(setLoopBars(p, 4)))).toEqual(['Melody 1']);
+    // It stays with hits on it, under another name or sound, and beside a track that is still empty or was there before.
+    expect(names(toggleStep(fresh, 'ch1', 0), tune)).toEqual(['Kick', 'Melody 1']);
+    expect(names(updateChannel(fresh, 'ch1', { name: 'Boom' }), tune)).toEqual(['Boom', 'Melody 1']);
+    expect(names(updateChannel(fresh, 'ch1', { soundId: 'kick-2' }), tune)).toEqual(['Kick', 'Melody 1']);
+    expect(names(fresh, (p) => addChannel(p, 'Snare', 'snare-1'))).toEqual(['Kick', 'Snare']);
+    expect(names(addChannel(fresh, 'Snare', 'snare-1'), tune)).toEqual(['Kick', 'Snare', 'Melody 1']);
+    expect(names(addPattern(fresh, 'A'), tune)).toEqual(['Kick', 'Melody 1']);
   });
   it('templates are consistent', () => {
     for (const t of TEMPLATES) {
