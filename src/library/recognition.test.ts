@@ -68,6 +68,47 @@ describe('tuning to the singer', () => {
   });
 });
 
+describe('repeated notes', () => {
+  const RATE = 11025;
+  /** Notes of `seconds` each with `gap` seconds between them, where the voice falls to `floor` of its level. */
+  const sing = (pitches: readonly number[], { seconds = 0.45, gap = 0.03, floor = 0, tremble = 0.1, fade = 0.025 } = {}) => {
+    let phase = 0;
+    return Float32Array.from(pitches.flatMap((pitch) => Array.from({ length: Math.round((seconds + gap) * RATE) }, (_, index) => {
+      const time = index / RATE;
+      const level = Math.max(floor, Math.min(1, time / fade, (seconds - time) / fade)) * (1 + tremble * Math.sin(2 * Math.PI * 5.8 * time));
+      phase += 2 * Math.PI * 440 * 2 ** ((pitch + 0.15 * Math.sin(2 * Math.PI * 5.5 * time) - 69) / 12) / RATE;
+      return 0.3 * level * (Math.sin(phase) + 0.4 * Math.sin(2 * phase) + 0.2 * Math.sin(3 * phase));
+    })));
+  };
+  const heard = async (samples: Float32Array) => (await localRecognitionAdapter.recognize(samples, RATE, 'melody')).events
+    .filter((event) => 'pitch' in event);
+  const TUNE = [60, 60, 67, 67, 69, 69, 67];
+
+  it('keeps equal notes apart, however short the gap, and starts them where they are sung', async () => {
+    for (const low of [-14, 0, 7]) {
+      for (const gap of [0, 0.02, 0.05, 0.1]) {
+        const tune = TUNE.map((pitch) => pitch + low);
+        const take = createRecognitionTake('s', await localRecognitionAdapter.recognize(sing(tune, { gap }), RATE, 'melody'),
+          { enabled: true, strength: 0.5, subdivision: 'sixteenth' }, 100, 16);
+        const notes = applyPerformanceMode(take, 'cleaned', 100, 16, 0, 'major').quantisedEvents.filter((event) => 'pitch' in event);
+        expect(notes.map((note) => note.pitch)).toEqual(tune);
+        const starts = take.originalEvents.filter((event) => 'pitch' in event && event.durationSeconds > 0.2).map((event) => event.startSeconds);
+        starts.forEach((start, index) => expect(Math.abs(start - index * (0.45 + gap))).toBeLessThan(0.05));
+      }
+    }
+  });
+
+  it('hears a new syllable when the voice never quite stops', async () => {
+    expect((await heard(sing([64, 64, 64, 64], { gap: 0.04, floor: 0.25 }))).map((note) => note.pitch)).toEqual([64, 64, 64, 64]);
+  });
+
+  it('leaves a held note whole while it trembles or swells', async () => {
+    expect(await heard(sing([62], { seconds: 3, tremble: 0.35 }))).toHaveLength(1);
+    const swell = sing([62], { seconds: 3, tremble: 0 }).map((value, index) => value * (0.6 + 0.4 * Math.cos(2 * Math.PI * index / RATE / 1.5)));
+    expect(await heard(swell)).toHaveLength(1);
+  });
+});
+
 describe('local recognition', () => {
   it('segments a monophonic melody and tracks low bass pitches', () => {
     const melody = tone(440, 0.7, 11025, 0.1);
