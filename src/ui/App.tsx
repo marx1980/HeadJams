@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import {
   MAX_CHANNELS, addChannel, addCustomSound, addNote, addSampleSound, duplicateChannel, removeChannel, isWritten, setBpm,
   toggleStep, toggleLaneStep, updateChannel,
-  totalSteps, arrangementLength, gridStep, type Channel, type Project, type SoundDef, type SynthParams,
+  totalSteps, arrangementLength, gridStep, nearestPatternStep, type Channel, type Project, type SoundDef, type SynthParams,
   createProject, dropStarter,
 } from '../model/project';
 import { TEMPLATES } from '../model/templates';
@@ -15,7 +15,7 @@ import {
 import { allSounds, findSound, STARTER_SOUNDS } from '../library/sounds';
 import { addKitChannel, applyDrumKit, DRUM_KITS_RECORDED_FIRST, findDrumKit, setKitChannelKit } from '../library/drumKits';
 import { getSample, saveSample, type SampleData } from '../library/sampleStorage';
-import { encodeMidi, midiSong } from '../library/midiFile';
+import { encodeMidi, laneForKey, midiSong } from '../library/midiFile';
 import { bandOf } from '../library/band';
 import { zipParts } from '../library/zip';
 import { heardTracks, trackAlone, trackFileName } from '../model/stems';
@@ -30,7 +30,7 @@ import type { RecognitionResult } from '../model/recognition';
 import { UndoHistory } from '../model/history';
 import { recordingOffsetSeconds } from '../audio/alignment';
 import { stepDuration } from '../audio/scheduler';
-import { hasTempoMap, songSeconds } from '../model/tempo';
+import { bpmAtStep, hasTempoMap, songSeconds } from '../model/tempo';
 import { instrumentStore } from '../audio/sampler/browser';
 import { instrumentNeeds } from '../audio/sampler/instrumentStore';
 import { hearTakeAs } from '../model/hearAs';
@@ -223,7 +223,9 @@ export function App() {
   const recognitionPlaybackRef = useRef(false);
   const recognitionPlaybackTimerRef = useRef<number | undefined>(undefined);
   const midiRecordingRef = useRef(false);
-  const midiRecordingStartedAtRef = useRef<number | undefined>(undefined);
+  /** Set while Record starts the music, and as long as the music plays only for it. */
+  const midiStartingRef = useRef(false);
+  const midiPlaysRef = useRef(false);
   const midiTargetChannelRef = useRef(midiTargetChannelId);
   const midiActiveNotesRef = useRef(new Map<string, RecordedMidiNote>());
 
@@ -507,12 +509,10 @@ export function App() {
   };
 
   const recordMidiNote = (voiceId: string, note: RecordedMidiNote, endedAt: number) => {
-    const startedAt = midiRecordingStartedAtRef.current;
-    if (startedAt === undefined) return;
     const current = projectRef.current;
     const channelId = midiTargetChannelRef.current;
     if (!current.channels.some((channel) => channel.id === channelId)) return;
-    const recorded = recordedMidiEvent(note, endedAt, startedAt, current.bpm, current.noteLength, totalSteps(current));
+    const recorded = recordedMidiEvent(note, endedAt, current.noteLength, totalSteps(current));
     if (!recorded) return;
     setProject((projectValue) => addNote(projectValue, channelId, {
       ...recorded,
@@ -526,15 +526,32 @@ export function App() {
     const endedAt = performance.now();
     for (const [voiceId, note] of midiActiveNotesRef.current) recordMidiNote(voiceId, note, endedAt);
     midiActiveNotesRef.current.clear();
-    midiRecordingStartedAtRef.current = undefined;
     setMidiRecording(false);
+    if (!midiPlaysRef.current) return;
+    midiPlaysRef.current = false;
+    engine.setMetronome(false);
+    if (!auditionRef.current) engine.stop();
   };
+  // Recording ends with the music: without it there is no beat to put the notes on.
+  useEffect(() => {
+    if (playStep === null && midiRecordingRef.current && !midiStartingRef.current && !engine.playing) finishMidiRecording();
+  }, [playStep]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onMidiRecordingChange = (recording: boolean) => {
     if (recording) {
-      midiRecordingStartedAtRef.current = performance.now();
       midiRecordingRef.current = true;
       setMidiRecording(true);
+      if (engine.playing && !auditionRef.current) return;
+      // Nothing to play along with: the loop starts, with the metronome.
+      engine.stop();
+      auditionRef.current = undefined;
+      engine.setMetronome(true);
+      midiPlaysRef.current = true;
+      midiStartingRef.current = true;
+      void engine.start().catch(() => undefined).then(() => {
+        midiStartingRef.current = false;
+        if (midiRecordingRef.current && !engine.playing) finishMidiRecording();
+      });
     } else {
       finishMidiRecording();
     }
@@ -557,10 +574,25 @@ export function App() {
     }
     const current = projectRef.current;
     const channel = current.channels.find((item) => item.id === midiTargetChannelRef.current);
+    // Where it was played, on the step that was heard at that moment.
+    const heard = engine.stepHeardAt(timestamp) ?? 0;
+    const step = nearestPatternStep(current, heard);
+    if (channel?.lanes) {
+      const lane = laneForKey(current, channel.lanes, message.pitch);
+      const drum = lane && findSound(current, lane.soundId);
+      if (drum) void engine.startLiveHit(drum, channel.volume * message.velocity, channel.pan);
+      if (!lane || !midiRecordingRef.current) return;
+      setProject((project) => {
+        const now = project.channels.find((item) => item.id === channel.id)?.lanes?.find((item) => item.id === lane.id);
+        return !now || now.steps[step] ? project : toggleLaneStep(project, channel.id, lane.id, step);
+      });
+      emit('midi-note-recorded');
+      return;
+    }
     const sound = channel ? findSound(current, channel.soundId) : undefined;
     if (sound && channel) void engine.startLiveNote(voiceId, sound, message.pitch, message.velocity, channel.volume, channel.pan);
     if (midiRecordingRef.current) {
-      midiActiveNotesRef.current.set(voiceId, { pitch: message.pitch, velocity: message.velocity, startedAt: timestamp });
+      midiActiveNotesRef.current.set(voiceId, { pitch: message.pitch, velocity: message.velocity, startedAt: timestamp, step, bpm: bpmAtStep(current, heard) });
     }
   };
 

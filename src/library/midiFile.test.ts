@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { encodeMidi, midiSong, TICKS_PER_BEAT } from './midiFile';
+import { encodeMidi, laneForKey, midiSong, TICKS_PER_BEAT } from './midiFile';
 import { addKitChannel, findDrumKit } from './drumKits';
 import { createChannel, createProject, setLoopBars, updateChannel, type Project } from '../model/project';
 import { buildSong, templateSections } from '../model/songBuilder';
@@ -106,5 +106,26 @@ describe('MIDI file', () => {
   it('gives more than nine instruments a channel each, and none the one for drums', () => {
     const p: Project = { ...band(), channels: Array.from({ length: 12 }, (_, i) => ({ ...createChannel(`c${i}`, `T${i}`, 'grand-piano', 16), notes: [note(0, 60, 1)] })) };
     expect(midiSong(p).tracks.map((track) => track.channel)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12]);
+  });
+});
+
+describe('playing a kit from the keys', () => {
+  const played = (kitId: string, ...keys: number[]) => {
+    const p = addKitChannel({ ...createProject('k'), channels: [] }, findDrumKit(kitId)!);
+    return keys.map((key) => laneForKey(p, p.channels[0]!.lanes!, key)?.id);
+  };
+  it('puts General MIDI drums on their lanes', () => {
+    expect(played('acoustic-kit', 36, 37, 38, 42, 44, 46, 45, 47, 50, 49, 51)).toEqual([
+      'kick', 'sidestick', 'snare', 'hat-closed', 'hat-pedal', 'hat-open', 'tom-low', 'tom-mid', 'tom-high', 'crash', 'ride',
+    ]);
+  });
+  it('uses the closest drum a smaller kit has', () => {
+    expect(played('808-kit', 35, 40, 44, 50)).toEqual(['kick', 'snare', 'hat-closed', 'tom-mid']);
+  });
+  it('reaches the drums from any octave of a small keyboard', () => {
+    expect(played('studio-kit', 24, 60, 62, 66, 72)).toEqual(['kick', 'kick', 'snare', 'hat-closed', 'kick']);
+  });
+  it('reaches every lane of a kit of other drums', () => {
+    expect(new Set(played('percussion-kit', 60, 61, 62, 63, 64, 65))).toEqual(new Set(['hand-percussion', 'shaker', 'cowbell']));
   });
 });

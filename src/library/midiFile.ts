@@ -1,7 +1,7 @@
 import { performChord, voiceChordSequence } from './guitar/performer';
 import { findSound } from './sounds';
 import { guitarChordPitches } from '../model/music';
-import { audibleChannels, channelsForPlaybackStep, type Channel, type ChordEvent, type Project, type SoundDef } from '../model/project';
+import { audibleChannels, channelsForPlaybackStep, type Channel, type ChordEvent, type KitLane, type Project, type SoundDef } from '../model/project';
 import { bpmAtStep, songSteps } from '../model/tempo';
 import { songParts } from '../model/songSections';
 import { stepDuration, stepDurationWithSwing } from '../audio/scheduler';
@@ -44,6 +44,27 @@ const DRUM_GROUPS: Readonly<Record<string, number>> = {
 
 const isDrum = (sound: SoundDef) => (sound.category === 'Drums' || sound.category === 'Percussion') && sound.playbackMode !== 'notes';
 const drumNote = (sound: SoundDef) => DRUMS[sound.id] ?? sound.instrumentNote ?? DRUM_GROUPS[sound.subcategory ?? ''] ?? 39;
+/** Keys that stand for the same kind of drum. */
+const SAME_DRUM: readonly (readonly number[])[] = [
+  [35, 36], [38, 40], [42, 44], [37, 38, 39, 40], [42, 44, 46], [41, 43, 45, 47, 48, 50], [49, 51, 52, 53, 55, 57, 59],
+];
+const nearest = (notes: readonly number[], key: number) => notes.reduce((best, note) => Math.abs(note - key) < Math.abs(best - key) ? note : best, notes[0]!);
+/**
+ * The lane of a kit that a key plays: by its General MIDI drum, else the closest one the kit has. Keys above and below
+ * the drums play them too, octave by octave (C kick, D snare, F sharp closed hat), so any keyboard reaches them.
+ */
+export function laneForKey(project: Project, lanes: readonly KitLane[], pitch: number): KitLane | undefined {
+  if (!lanes.length) return undefined;
+  const notes = lanes.map((lane) => { const sound = findSound(project, lane.soundId); return sound ? drumNote(sound) : -1; });
+  const key = pitch >= 35 && pitch <= 59 ? pitch : 36 + pitch % 12;
+  for (const drums of [[pitch], [key], ...SAME_DRUM.filter((same) => same.includes(key))]) {
+    const found = notes.filter((note) => drums.includes(note));
+    if (found.length) return lanes[notes.indexOf(nearest(found, key))];
+  }
+  const closest = nearest(notes, key);
+  // A kit of other drums (a cowbell, a shaker): its lanes in turn.
+  return lanes[Math.abs(closest - key) <= 5 ? notes.indexOf(closest) : key % lanes.length];
+}
 const program = (sound: SoundDef | undefined) => (sound && (PROGRAMS[sound.id] ?? FAMILY_PROGRAMS[sound.category])) ?? 0;
 /** The pitch a grid hit plays on a sound that has one. */
 const hitPitch = (sound: SoundDef) => sound.instrumentNote ?? (sound.instrumentId ? 60 : Math.round(69 + 12 * Math.log2(Math.max(20, sound.params.freq) / 440)));

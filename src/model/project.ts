@@ -714,6 +714,13 @@ export function gridStep(p: Project, step: number | null): number | null {
   return clip ? (step - clip.startStep) % totalSteps(p) : null;
 }
 
+/** The pattern step nearest to a moment of the song (a step with its fraction), also while other patterns play. */
+export function nearestPatternStep(p: Project, songStep: number): number {
+  const total = arrangementLength(p) || totalSteps(p);
+  const step = ((Math.round(songStep) % total) + total) % total;
+  return (gridStep(p, step) ?? channelsForPlaybackStep(p, step)[0]?.localStep ?? step) % totalSteps(p);
+}
+
 export function addCustomSound(p: Project, name: string, params: SynthParams): { project: Project; sound: SoundDef } {
   const sound: SoundDef = { id: `custom-${Date.now().toString(36)}-${p.customSounds.length}`, name: name.trim() || 'My sound', category: 'Mine', params };
   return { project: { ...p, customSounds: [...p.customSounds, sound] }, sound };

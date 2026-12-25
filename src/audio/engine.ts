@@ -4,6 +4,7 @@ import {
 import { createSoundSource } from '../library/soundSource';
 import { resampleSample, type SampleData } from '../library/sampleStorage';
 import { panGains } from './render';
+import { HeardSteps } from './heardSteps';
 import { Scheduler, stepDuration } from './scheduler';
 import { durationAt, hasTempoMap, stepSeconds } from '../model/tempo';
 import { pitchToFrequency } from '../model/music';
@@ -55,6 +56,7 @@ export class Engine {
   private regionBuffers = new WeakMap<Float32Array, AudioBuffer>();
   private metronome = false;
   private beatZeroAudibleMs: number | undefined;
+  private heardSteps = new HeardSteps();
   /** Counts starts and stops, so a start that waits for instruments gives way to whatever comes after it. */
   private startRequest = 0;
   private hearRequest = 0;
@@ -69,6 +71,11 @@ export class Engine {
   /** performance.now() when step 0 of the current playback was audible, or undefined when stopped. */
   get playbackBeatZeroMs(): number | undefined {
     return this.playing ? this.beatZeroAudibleMs : undefined;
+  }
+
+  /** The song step (with its fraction) that was heard at a moment (performance.now), or undefined when nothing plays. */
+  stepHeardAt(ms: number): number | undefined {
+    return this.playing ? this.heardSteps.at(ms, (step) => stepSeconds(this.getProject(), step) * 1000) : undefined;
   }
 
   private contextTimeToAudibleMs(ctx: AudioContext, time: number): number {
@@ -573,6 +580,15 @@ export class Engine {
     source.start(now);
   }
 
+  /** A drum played by hand: it rings out, also when the next one is struck. */
+  async startLiveHit(def: SoundDef, volume = 0.8, pan = 0) {
+    const ctx = await this.ensureCtx();
+    const level = Math.max(0, Math.min(1, volume));
+    if (!def.instrumentId) { this.play(def, ctx.currentTime, level, pan); return; }
+    if (!await this.instruments?.ensure(def.instrumentId, new Set([def.instrumentNote ?? 60]))) return;
+    this.playSampled({ kind: 'hit', sound: def, channelId: 'live', offsetSec: 0, volume: level, pan }, ctx.currentTime);
+  }
+
   /** Sound one pitch of an instrument for a moment (a note being placed or moved); a newer one takes over. */
   async hearNote(def: SoundDef, pitch: number, volume = 0.8, pan = 0) {
     const request = ++this.hearRequest;
@@ -616,6 +632,7 @@ export class Engine {
     if (this.playing || request !== this.startRequest) return;
     this.playing = true;
     this.beatZeroAudibleMs = undefined;
+    this.heardSteps.clear();
     this.roundRobin = new RoundRobin(this.getProject().seed);
     this.tracker = new VoiceTracker();
     this.sampledVoices.clear();
@@ -630,7 +647,9 @@ export class Engine {
       onStep: (step, time) => {
         const p = this.getProject();
         this.updateEffects();
-        if (step === 0 && this.beatZeroAudibleMs === undefined) this.beatZeroAudibleMs = this.contextTimeToAudibleMs(ctx, time);
+        const audible = this.contextTimeToAudibleMs(ctx, time);
+        if (step === 0 && this.beatZeroAudibleMs === undefined) this.beatZeroAudibleMs = audible;
+        this.heardSteps.add(step, audible);
         const stepsPerBeat = Math.max(1, p.noteLength / 4);
         if (this.metronome && step % stepsPerBeat === 0) this.click(time, step % p.noteLength === 0);
         const stepLen = stepDuration(p.bpm, p.noteLength);
