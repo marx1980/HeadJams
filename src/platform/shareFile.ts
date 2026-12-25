@@ -12,6 +12,7 @@ export async function shareFile(file: File): Promise<ShareOutcome> {
     return 'shared';
   } catch (error) {
     const name = error instanceof Error || error instanceof DOMException ? error.name : '';
-    return name === 'AbortError' ? 'cancelled' : name === 'NotAllowedError' ? 'needs-tap' : 'unsupported';
+    // InvalidStateError: tapped twice, and the menu is already open.
+    return name === 'AbortError' || name === 'InvalidStateError' ? 'cancelled' : name === 'NotAllowedError' ? 'needs-tap' : 'unsupported';
   }
 }

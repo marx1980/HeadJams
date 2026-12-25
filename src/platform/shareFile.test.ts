@@ -15,6 +15,8 @@ describe('share a file', () => {
   it('tells a closed menu from one that needs another tap', async () => {
     phone(fails('AbortError'));
     expect(await shareFile(file)).toBe('cancelled');
+    phone(fails('InvalidStateError'));
+    expect(await shareFile(file)).toBe('cancelled');
     phone(fails('NotAllowedError'));
     expect(await shareFile(file)).toBe('needs-tap');
   });
