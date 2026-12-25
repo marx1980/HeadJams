@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_SAMPLE_SETTINGS, detectSampleBpm, detectSamplePitch, detectSampleTrim,
-  normalizeSampleSettings, processSample,
+  DEFAULT_SAMPLE_SETTINGS, detectSampleBpm, detectSamplePitch, detectSampleTone, detectSampleTrim,
+  normalizeSampleSettings, processSample, tuneTo,
 } from './sampleProcessing';
 
 const tone = (length = 8000, rate = 8000) => Float32Array.from(
@@ -35,6 +35,51 @@ describe('sample processing', () => {
     expect(fit.length).toBe(8000);
     const targetFit = processSample(source, 8000, { normalize: false, fitBeats: 2, targetBpm: 60 }, 120);
     expect(targetFit.length).toBe(16000);
+  });
+
+  it('moves the pitch by exactly what is asked, and keeps it when only the length changes', () => {
+    const rate = 24000;
+    const voice = (hz: number) => Float32Array.from({ length: rate }, (_, i) =>
+      [1, 0.6, 0.4].reduce((sum, level, k) => sum + 0.2 * level * Math.sin(2 * Math.PI * hz * (k + 1) * i / rate), 0));
+    const loudness = (samples: Float32Array) => Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+    for (const note of [50, 57, 69]) {
+      const source = voice(440 * 2 ** ((note - 69) / 12));
+      for (const pitchSemitones of [-12, -7, -2, -1, 1, 2, 7, 12]) {
+        const moved = processSample(source, rate, { normalize: false, pitchSemitones });
+        expect(detectSampleTone(moved, rate), `${note} by ${pitchSemitones}`).toBeCloseTo(note + pitchSemitones, 1);
+        expect(loudness(moved) / loudness(source)).toBeCloseTo(1, 1);
+      }
+      for (const settings of [{ stretch: 0.6 }, { stretch: 1.3 }, { stretch: 2 }, { fitBeats: 3, targetBpm: 97 }]) {
+        const longer = processSample(source, rate, { normalize: false, ...settings });
+        expect(detectSampleTone(longer, rate), JSON.stringify(settings)).toBeCloseTo(note, 1);
+      }
+    }
+  });
+
+  it('tunes a sound that is between two notes, at any speed', () => {
+    const rate = 24000;
+    const sharp = Float32Array.from({ length: rate }, (_, i) => 0.3 * Math.sin(2 * Math.PI * 453 * i / rate));
+    const tone = detectSampleTone(sharp, rate)!;
+    expect(tone).toBeCloseTo(69.5, 1);
+    for (const speed of [1, 1.5]) {
+      expect(detectSampleTone(processSample(sharp, rate, { speed, ...tuneTo(64, tone, speed) }), rate)).toBeCloseTo(64, 1);
+    }
+  });
+
+  it('keeps the hits of a loop in their places when it is stretched, and takes any length', () => {
+    const rate = 8000;
+    const loop = new Float32Array(rate * 2);
+    for (const second of [0, 0.5, 1, 1.5]) for (let i = 0; i < 200; i++) loop[second * rate + i] = Math.exp(-i / 40) * (i % 2 ? -0.8 : 0.8);
+    const longer = processSample(loop, rate, { normalize: false, stretch: 1.25 });
+    for (const second of [0, 0.625, 1.25, 1.875]) {
+      const around = longer.slice(Math.max(0, (second - 0.03) * rate), (second + 0.03) * rate);
+      expect(Math.max(...around.map(Math.abs)), `${second} s`).toBeGreaterThan(0.6);
+    }
+    for (const length of [1, 7, 10, 60, 500]) {
+      const short = processSample(tone(length), rate, { pitchSemitones: 5, stretch: 1.7 });
+      expect(short.length).toBeGreaterThan(0);
+      expect(short.every(Number.isFinite)).toBe(true);
+    }
   });
 
   it('applies manual gain after normalization and fades trimmed edges', () => {

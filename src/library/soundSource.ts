@@ -10,20 +10,22 @@ export type SoundSource =
   }
   | {
     kind: 'sample';
-    cacheKey: string;
     sampleId: string;
+    /** The recording as it is now: after an edit in the Sample editor these are other samples. */
+    recording: (getSample: (id: string) => SampleData | undefined) => Float32Array | undefined;
     load: (sampleRate: number, getSample: (id: string) => SampleData | undefined) => Float32Array | undefined;
   };
 
 export function createSoundSource(sound: SoundDef): SoundSource {
   if (sound.sampleId) {
+    const recording = (sample: SampleData | undefined) => sound.sampleVersion === 'original' ? sample?.originalSamples ?? sample?.samples : sample?.samples;
     return {
       kind: 'sample',
-      cacheKey: `sample:${sound.id}:${sound.sampleId}:${sound.sampleVersion ?? 'processed'}:${JSON.stringify(sound.params)}`,
       sampleId: sound.sampleId,
+      recording: (getSample) => recording(getSample(sound.sampleId!)),
       load: (sampleRate, getSample) => {
         const sample = getSample(sound.sampleId!);
-        const data = sound.sampleVersion === 'original' ? sample?.originalSamples ?? sample?.samples : sample?.samples;
+        const data = recording(sample);
         return sample && data ? resampleSample(data, sample.sampleRate, sampleRate) : undefined;
       },
     };

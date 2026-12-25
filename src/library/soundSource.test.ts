@@ -32,7 +32,10 @@ describe('sound sources', () => {
       ? { id, samples, sampleRate: 8000 }
       : undefined);
     expect(data).toBe(samples);
-    expect(source.cacheKey).toContain('sample-1');
+    // An edited recording is another one, so the sound made from the old one is not used again.
+    const edited = new Float32Array([0.5]);
+    expect(source.recording(() => ({ id: 'sample-1', samples, sampleRate: 8000 }))).toBe(samples);
+    expect(source.recording(() => ({ id: 'sample-1', samples: edited, sampleRate: 8000 }))).toBe(edited);
   });
 
   it('can play original unprocessed audio while the sound uses processed samples by default', () => {
@@ -41,8 +44,8 @@ describe('sound sources', () => {
     if (source.kind !== 'sample') throw new Error('Expected a sample source.');
     const processed = new Float32Array([0.25, 0.5]);
     const original = new Float32Array([-0.25, -0.5]);
-    expect(source.load(8000, () => ({
-      id: 'sample-1', samples: processed, originalSamples: original, sampleRate: 8000,
-    }))).toEqual(original);
+    const sample = () => ({ id: 'sample-1', samples: processed, originalSamples: original, sampleRate: 8000 });
+    expect(source.load(8000, sample)).toEqual(original);
+    expect(source.recording(sample)).toBe(original);
   });
 });
