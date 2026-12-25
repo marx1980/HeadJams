@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addArrangementClip, addChannel, addChordEvent, addCustomSound, addNote, addPattern, addSampleSound, arrangementLength, audibleChannels,
-  channelsForPlaybackStep, createChannel, createProject, dropStarter, gridStep, removeArrangementClip, removeChannel, removeNote, removePattern, selectPattern,
+  channelsForPlaybackStep, createChannel, createProject, dropStarter, gridStep, nearestPatternStep, removeArrangementClip, removeChannel, removeNote, removePattern, selectPattern,
   scaleChannelNoteDurations, setBpm, setEffects, setLoopBars, setNoteLength, setScale, setSwingTemplate, shiftChannelNotes,
   removeChordEvent, setStepEventMetadata, toggleStep, totalSteps, transposeChannelNotes, updateChannel, MAX_CHANNELS, type Project,
 } from './project';
@@ -142,6 +142,9 @@ describe('project model', () => {
     // The grid follows the song only while it plays the pattern shown.
     expect([null, 3, 4, 8].map((step) => gridStep(p, step))).toEqual([null, null, 0, 4]);
     expect(gridStep({ ...p, arrangement: [] }, 20)).toBe(4);
+    // A key played along lands on the nearest step of the pattern, over the end of a clip and of the song too.
+    expect([4.4, 4.6, 7.2, 11.4, 11.6].map((heard) => nearestPatternStep(p, heard))).toEqual([0, 1, 3, 7, 0]);
+    expect([0.4, 15.4, 15.6].map((heard) => nearestPatternStep({ ...p, arrangement: [] }, heard))).toEqual([0, 15, 0]);
     p = removeArrangementClip(p, p.arrangement[0].id);
     expect(p.arrangement).toEqual([]);
     expect(removePattern(p, p.patterns[0].id).arrangement).toEqual([]);

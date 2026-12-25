@@ -13,19 +13,22 @@ describe('MIDI input', () => {
 
   it('quantizes recorded notes to the current grid and keeps velocity', () => {
     expect(recordedMidiEvent(
-      { pitch: 64, velocity: 0.75, startedAt: 1000 }, 1300, 1000, 120, 8, 8,
+      { pitch: 64, velocity: 0.75, startedAt: 1000, step: 0, bpm: 120 }, 1300, 8, 8,
     )).toEqual({ step: 0, pitch: 64, durationSteps: 1, velocity: 0.75 });
     expect(recordedMidiEvent(
-      { pitch: 72, velocity: 1, startedAt: 1250 }, 1750, 1000, 120, 16, 16,
+      { pitch: 72, velocity: 1, startedAt: 1250, step: 2, bpm: 120 }, 1750, 16, 16,
     )).toEqual({ step: 2, pitch: 72, durationSteps: 4, velocity: 1 });
   });
 
   it('wraps a start position into the loop and bounds note length to the bar', () => {
     expect(recordedMidiEvent(
-      { pitch: 128, velocity: 2, startedAt: 5000 }, 6000, 1000, 120, 16, 16,
+      { pitch: 128, velocity: 2, startedAt: 5000, step: 32, bpm: 120 }, 6000, 16, 16,
     )).toEqual({ step: 0, pitch: 127, durationSteps: 8, velocity: 1 });
     expect(recordedMidiEvent(
-      { pitch: 60, velocity: 1, startedAt: 0 }, 100, 0, 0, 16, 16,
+      { pitch: 60, velocity: 1, startedAt: 0, step: 14, bpm: 120 }, 1000, 16, 16,
+    )).toEqual({ step: 14, pitch: 60, durationSteps: 2, velocity: 1 });
+    expect(recordedMidiEvent(
+      { pitch: 60, velocity: 1, startedAt: 0, step: 0, bpm: 0 }, 100, 16, 16,
     )).toBeUndefined();
   });
 });

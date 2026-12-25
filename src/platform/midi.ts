@@ -10,6 +10,10 @@ export interface RecordedMidiNote {
   pitch: number;
   velocity: number;
   startedAt: number;
+  /** The step of the pattern it was played on. */
+  step: number;
+  /** The tempo at that moment. */
+  bpm: number;
 }
 
 export function parseMidiMessage(data: ArrayLike<number>): MidiMessage | undefined {
@@ -32,18 +36,14 @@ export function parseMidiMessage(data: ArrayLike<number>): MidiMessage | undefin
 export function recordedMidiEvent(
   note: RecordedMidiNote,
   endedAt: number,
-  recordingStartedAt: number,
-  bpm: number,
   stepsPerBar: number,
   totalSteps: number,
 ): Omit<NoteEvent, 'id'> | undefined {
-  if (![note.pitch, note.velocity, note.startedAt, endedAt, recordingStartedAt, bpm, stepsPerBar, totalSteps]
-    .every(Number.isFinite) || bpm <= 0 || stepsPerBar <= 0 || totalSteps <= 0) return undefined;
-  const stepMs = 60000 / bpm * 4 / stepsPerBar;
-  const start = Math.max(0, Math.round((note.startedAt - recordingStartedAt) / stepMs));
-  const finish = Math.max(start + 1, Math.round((endedAt - recordingStartedAt) / stepMs));
-  const step = start % totalSteps;
-  const durationSteps = Math.max(1, Math.min(totalSteps - step, finish - start));
+  if (![note.pitch, note.velocity, note.startedAt, note.step, note.bpm, endedAt, stepsPerBar, totalSteps]
+    .every(Number.isFinite) || note.bpm <= 0 || stepsPerBar <= 0 || totalSteps <= 0) return undefined;
+  const stepMs = 60000 / note.bpm * 4 / stepsPerBar;
+  const step = ((Math.round(note.step) % totalSteps) + totalSteps) % totalSteps;
+  const durationSteps = Math.max(1, Math.min(totalSteps - step, Math.round((endedAt - note.startedAt) / stepMs)));
   return {
     step,
     pitch: Math.max(0, Math.min(127, Math.round(note.pitch))),

@@ -10,7 +10,7 @@ The first visit starts with **Hum**, **Tap** or an **Example song** (later in Fi
 
 ## MIDI keyboard
 
-MIDI is optional and needs a physical keyboard. Open the collapsed **MIDI keyboard** section at the bottom of the Beat screen in Chrome, Edge or Opera on `localhost` or HTTPS (no separate download needed; Firefox and Safari lack Web MIDI) or use the Capacitor Android/iOS app. Connect it with Web MIDI support or in the Capacitor Android/iOS app. Choose the destination channel, start MIDI recording, play, then stop; captured notes are quantized to the current grid and saved into the selected pattern. MIDI access requires a device and browser permission.
+MIDI is optional and needs a physical keyboard. Open the collapsed **MIDI keyboard** section at the bottom of the Beat screen in Chrome, Edge or Opera on `localhost` or HTTPS (no separate download needed; Firefox and Safari lack Web MIDI) or use the Capacitor Android/iOS app. Connect it with Web MIDI support or in the Capacitor Android/iOS app. Choose the destination channel, start MIDI recording, play, then stop; captured notes are quantized to the step that was heard and saved into the selected pattern. When nothing plays, Record starts the loop with the metronome and Stop ends it. On a kit channel the keys play its drums, by their General MIDI numbers. MIDI access requires a device and browser permission.
 
 ## Essential Commands
 - Install: `npm install`
