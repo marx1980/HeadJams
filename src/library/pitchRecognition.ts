@@ -109,6 +109,69 @@ interface HeardNote {
   durationSeconds: number;
 }
 
+/**
+ * The same pitch hummed twice shows only in the level: it falls between the two and comes back. A pitch frame is
+ * longer than most of these gaps, so the level is measured over one or two waves of the voice instead.
+ */
+const START = {
+  /** How far the level falls, against the loudest on either side. A trembling voice stays above it. */
+  dip: 0.35,
+  /** A new note is at its level within this; a swell takes longer. */
+  attackSeconds: 0.2,
+  /** Less than this belongs to the note before or after. */
+  leastSeconds: 0.08,
+  windowSeconds: 0.01,
+  hopSeconds: 0.003,
+};
+
+interface Span { start: number; end: number }
+
+/** A stretch of voice without silence, cut where the voice starts anew. */
+function voiceStarts(analysis: Float32Array, rate: number, frames: readonly PitchFrame[], whole: Span): Span[] {
+  const hop = Math.max(1, Math.round(START.hopSeconds * rate));
+  const seconds = (index: number) => whole.start + index * hop / rate;
+  const levels: number[] = [];
+  for (let index = 0, near = 0; seconds(index) < whole.end; index++) {
+    while (near + 1 < frames.length && frames[near + 1].time <= seconds(index)) near++;
+    const wave = rate / (440 * 2 ** ((frames[near].pitch - 69) / 12));
+    const size = Math.round(wave * Math.ceil(START.windowSeconds * rate / wave));
+    const from = Math.max(0, Math.round(seconds(index) * rate - size / 2));
+    const to = Math.min(analysis.length, from + size);
+    let energy = 0;
+    for (let at = from; at < to; at++) energy += analysis[at] * analysis[at];
+    levels.push(Math.sqrt(energy / Math.max(1, to - from)));
+  }
+
+  const attack = Math.round(START.attackSeconds * rate / hop);
+  const spans: Span[] = [];
+  let start = whole.start;
+  let peak = 0;
+  for (let index = 0; index < levels.length; index++) {
+    peak = Math.max(peak, levels[index]);
+    if (levels[index] >= peak * START.dip) continue;
+    let low = index;
+    let back = index;
+    while (back < levels.length && back - low <= attack && levels[back] * START.dip <= levels[low]) {
+      if (levels[back] < levels[low]) low = back;
+      back++;
+    }
+    if (back === levels.length) break;
+    if (back - low > attack) continue;
+    const next = Math.max(...levels.slice(back, low + attack + 1));
+    const quiet = Math.min(peak, next) * START.dip;
+    let [first, last] = [low, low];
+    while (first > 0 && levels[first - 1] < quiet) first--;
+    while (levels[last + 1] < quiet) last++;
+    spans.push({ start, end: seconds(first) });
+    start = seconds(last);
+    peak = next;
+    index = back;
+  }
+  spans.push({ start, end: whole.end });
+  const notes = spans.filter((span) => span.end - span.start >= START.leastSeconds);
+  return notes.length ? notes : [whole];
+}
+
 /** Shorter than this is mostly a slide, longer than this says no more about the tuning. */
 const TUNING_SECONDS = { least: 0.15, full: 0.4 };
 /** How many notes' worth of evidence it takes to move a hum away from concert pitch: a few wobbly notes do not. */
@@ -130,37 +193,34 @@ function singerTuning(notes: readonly Pick<HeardNote, 'pitch' | 'durationSeconds
   return Math.atan2(across, along) / (2 * Math.PI);
 }
 
-function makeEvents(frames: Array<PitchFrame | undefined>, frameDuration: number, peakRms: number, tune: boolean): HeardNotes {
+function makeEvents(
+  frames: Array<PitchFrame | undefined>, analysis: Float32Array, analysisRate: number, peakRms: number, tune: boolean,
+): HeardNotes {
   const notes: HeardNote[] = [];
-  let group: PitchFrame[] = [];
-  const flush = () => {
+  const add = (group: PitchFrame[], span: Span) => {
     if (!group.length) return;
-    const startSeconds = group[0].startSeconds;
-    const durationSeconds = group[group.length - 1].time + frameDuration / 2 - startSeconds;
+    const startSeconds = Math.max(span.start, group[0].startSeconds);
+    const durationSeconds = Math.min(span.end, endOf(group)) - startSeconds;
     if (durationSeconds >= 0.065) notes.push({ frames: group, pitch: median(group.map((frame) => frame.pitch)), startSeconds, durationSeconds });
-    group = [];
   };
-
-  // A re-articulated note (same pitch, a breath or new syllable) shows as a level dip and a rise.
-  let groupPeak = 0;
-  let dipped = false;
+  const endOf = (group: PitchFrame[]) => group[group.length - 1].time + FRAME_SIZE / analysisRate / 2;
+  let voiced: PitchFrame[] = [];
+  const flush = () => {
+    if (!voiced.length) return;
+    for (const span of voiceStarts(analysis, analysisRate, voiced, { start: voiced[0].startSeconds, end: endOf(voiced) })) {
+      let group: PitchFrame[] = [];
+      for (const frame of voiced) {
+        if (frame.time < span.start || frame.time >= span.end) continue;
+        if (group.length && Math.abs(frame.pitch - median(group.map((item) => item.pitch))) > 0.8) { add(group, span); group = []; }
+        group.push(frame);
+      }
+      add(group, span);
+    }
+    voiced = [];
+  };
   for (const frame of frames) {
-    if (!frame) {
-      flush();
-      groupPeak = 0;
-      dipped = false;
-      continue;
-    }
-    const pitchChanged = group.length && Math.abs(frame.pitch - median(group.map((item) => item.pitch))) > 0.8;
-    const rearticulated = group.length && dipped && frame.rms > groupPeak * 0.6;
-    if (pitchChanged || rearticulated) {
-      flush();
-      groupPeak = 0;
-      dipped = false;
-    }
-    if (group.length && frame.rms < groupPeak * 0.35) dipped = true;
-    groupPeak = Math.max(groupPeak, frame.rms);
-    group.push(frame);
+    if (frame) voiced.push(frame);
+    else flush();
   }
   flush();
 
@@ -209,7 +269,7 @@ function analyseFrames(
       startSeconds: onsetSample / analysisRate,
     };
   });
-  return makeEvents(frames, FRAME_SIZE / analysisRate, peakRms, tune);
+  return makeEvents(frames, analysis, analysisRate, peakRms, tune);
 }
 
 function prepareAnalysis(
