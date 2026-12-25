@@ -59,7 +59,7 @@ import { barPreview, MAX_BARS } from '../model/bars';
 import { OfflineInstruments } from './OfflineInstruments';
 import { voiceLanguage } from '../platform/voice';
 import { decodeSong, songLink, songPayload } from '../model/songLink';
-import { recordVideo, videoSupported } from './videoExport';
+import { recordVideo, videoAudio, videoSupported } from './videoExport';
 import type { VideoShape } from '../library/videoPlan';
 import { MidiInput } from './MidiInput';
 import { useProjectPlace } from './useProjectPlace';
@@ -689,6 +689,7 @@ export function App() {
   const exportVideo = async () => {
     if (videoToSend) { await sendFile(videoToSend, true); return; }
     if (videoProgress) return;
+    const audio = videoAudio();
     setVideoProgress('0 s');
     try {
       if (engine.playing) { engine.stop(); auditionRef.current = undefined; }
@@ -697,7 +698,7 @@ export function App() {
       const sampleId = withOriginal && project.customSounds.find((sound) => sound.id === withOriginal.original!.soundId)?.sampleId;
       const data = sampleId ? sampleDataRef.current.get(sampleId) : undefined;
       const { blob, extension } = await recordVideo({
-        project, shape: videoShape, songWav,
+        project, shape: videoShape, audio, songWav,
         ...(data ? { original: { samples: data.originalSamples ?? data.samples, sampleRate: data.sampleRate } } : {}),
         onProgress: (seconds, total) => setVideoProgress(`${Math.floor(seconds)}/${Math.ceil(total)} s`),
       });
@@ -706,6 +707,7 @@ export function App() {
     } catch {
       flash('Video export failed');
     } finally {
+      void audio.close().catch(() => undefined);
       setVideoProgress('');
     }
   };
