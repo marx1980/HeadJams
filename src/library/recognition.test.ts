@@ -109,6 +109,55 @@ describe('repeated notes', () => {
   });
 });
 
+describe('slides, octaves and fast notes', () => {
+  const RATE = 11025;
+  interface Voice { slide?: number; scoop?: number; vibrato?: number; gap?: number; harmonics?: readonly number[] }
+  /** Joined notes of `seconds` each. `slide`: seconds from one to the next. `scoop`: semitones below, at the start and end of each. */
+  const sing = (pitches: readonly number[], seconds: number, { slide = 0.04, scoop = 0, vibrato = 0.1, gap = 0, harmonics = [1, 0.4, 0.2] }: Voice = {}) => {
+    let phase = 0;
+    let at = 0;
+    return Float32Array.from(pitches.flatMap((pitch, note) => Array.from({ length: Math.round(seconds * RATE) }, (_, index) => {
+      const time = index / RATE;
+      const left = seconds - gap - time;
+      const before = gap || !note ? pitch : pitches[note - 1];
+      const edge = Math.max(0, 1 - Math.min(time, Math.max(0, left)) / 0.15);
+      const sung = (time < slide ? before + (pitch - before) * time / slide : pitch) - scoop * edge + vibrato * Math.sin(2 * Math.PI * 5.5 * at++ / RATE);
+      phase += 2 * Math.PI * 440 * 2 ** ((sung - 69) / 12) / RATE;
+      const level = gap ? Math.max(0, Math.min(1, time / 0.02, left / 0.02)) : 1;
+      return 0.3 * level * harmonics.reduce((sum, size, harmonic) => sum + size * Math.sin((harmonic + 1) * phase + harmonic), 0);
+    })));
+  };
+  const pitches = async (samples: Float32Array) => (await localRecognitionAdapter.recognize(samples, RATE, 'melody')).events
+    .flatMap((event) => 'pitch' in event ? [event.pitch] : []);
+  const TUNE = [60, 64, 67, 65, 62, 72, 60];
+
+  it('makes no notes of a slide from one note to the next, or into and out of one', async () => {
+    for (const low of [-12, 0, 5]) {
+      const tune = TUNE.map((pitch) => pitch + low);
+      for (const slide of [0.1, 0.2]) expect(await pitches(sing(tune, 0.5, { slide }))).toEqual(tune);
+      expect(await pitches(sing(tune, 0.6, { scoop: 3, gap: 0.08 }))).toEqual(tune);
+    }
+  });
+
+  it('hears a strong vibrato as one note', async () => {
+    for (const vibrato of [0.3, 0.6, 0.9]) expect(await pitches(sing(TUNE, 0.6, { vibrato }))).toEqual(TUNE);
+  });
+
+  it('stays in the octave when an overtone is louder than the voice itself', async () => {
+    for (const harmonics of [[0.3, 1, 0.3], [0.35, 0.3, 1], [0.3, 0.8, 0.8]]) {
+      expect(await pitches(sing(TUNE, 0.4, { harmonics }))).toEqual(TUNE);
+    }
+  });
+
+  it('keeps fast notes, also between their neighbours', async () => {
+    const run = [60, 60, 62, 64, 65, 67, 69, 67, 65, 64, 62, 60, 60];
+    const heard = await localRecognitionAdapter.recognize(sing(run, 0.16), RATE, 'melody');
+    const take = applyPerformanceMode(createRecognitionTake('s', heard, { enabled: true, strength: 0.5, subdivision: 'sixteenth' }, 94, 16), 'cleaned', 94, 16, 0, 'major');
+    expect(take.quantisedEvents.map((event) => 'pitch' in event && event.pitch)).toEqual([60, 62, 64, 65, 67, 69, 67, 65, 64, 62, 60]);
+    expect(await pitches(sing([64, 63, 64, 63, 64, 59, 62, 60, 57], 0.22))).toEqual([64, 63, 64, 63, 64, 59, 62, 60, 57]);
+  });
+});
+
 describe('local recognition', () => {
   it('segments a monophonic melody and tracks low bass pitches', () => {
     const melody = tone(440, 0.7, 11025, 0.1);

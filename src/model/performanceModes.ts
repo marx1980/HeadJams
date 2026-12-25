@@ -22,6 +22,8 @@ const SETTINGS: Record<PerformanceMode, {
 /** Shortest note kept between two neighbours when it sits in the slide from one to the other. */
 const GLIDE_MAX_SECONDS = 0.14;
 const GLIDE_MAX_GAP_SECONDS = 0.06;
+/** This recogniser made notes of the slides too. Later ones leave them out, and a short note there was sung. */
+const HEARS_SLIDES = '1';
 
 /**
  * Remove short notes that are only the slide between two sung pitches (e.g. a brief F between G and E),
@@ -62,7 +64,7 @@ export function applyPerformanceMode(take: RecognitionTake, mode: PerformanceMod
     scaleRoot, scaleId, transposeSemitones: take.transposeSemitones,
   };
   // Clean glides on the raw detection: snapping to the key first can turn a glide into a fake repeated note.
-  const source = !isBeat && settings.glides ? cleanGlides(take.originalEvents) : take.originalEvents;
+  const source = !isBeat && settings.glides && take.modelVersion === HEARS_SLIDES ? cleanGlides(take.originalEvents) : take.originalEvents;
   const events = correctRecognitionPitches(source, correction);
   const quantisedEvents = settings.quantisation.enabled
     ? quantiseRecognitionEvents(events, bpm, noteLength, settings.quantisation.subdivision, settings.quantisation.strength)
