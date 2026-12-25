@@ -5,6 +5,8 @@ import { pickVideoType, VIDEO_SIZES, videoFrame, videoPlan, type VideoShape } fr
 export interface VideoInput {
   project: Project;
   shape: VideoShape;
+  /** Made with `videoAudio` in answer to the tap; it is closed at the end. */
+  audio: AudioContext;
   /** The song as WAV (one pass plus effect tail). */
   songWav: ArrayBuffer;
   /** The hummed original (mono samples), played first. */
@@ -20,6 +22,19 @@ export function videoSupported(): boolean {
     && Boolean(pickVideoType((type) => MediaRecorder.isTypeSupported(type)));
 }
 
+/** The clock and the sound of a video stand still for longer than this: the phone won't play it. */
+const STALLED_MS = 5000;
+
+/**
+ * The sound of a video, to be asked for right when Export video is tapped. An iPhone starts sound only in answer to a
+ * tap, and by the time the song is rendered the tap is too long ago.
+ */
+export function videoAudio(): AudioContext {
+  const audio = new AudioContext();
+  void audio.resume().catch(() => undefined);
+  return audio;
+}
+
 /**
  * Record the video in real time: canvas frames plus the song's audio (silent on the speakers),
  * through MediaRecorder. Resolves with the file.
@@ -32,7 +47,7 @@ export async function recordVideo(input: VideoInput): Promise<{ blob: Blob; exte
   canvas.width = width;
   canvas.height = height;
   const g = canvas.getContext('2d')!;
-  const ctx = new AudioContext();
+  const ctx = input.audio;
   const destination = ctx.createMediaStreamDestination();
   const song = await ctx.decodeAudioData(input.songWav.slice(0));
   const original = input.original?.samples.length ? (() => {
@@ -135,8 +150,12 @@ export async function recordVideo(input: VideoInput): Promise<{ blob: Blob; exte
     // The effect tail of the last pass only.
     if (pass < plan.passes - 1) source.stop(start + plan.introSeconds + (pass + 1) * plan.passSeconds + 0.5);
   }
-  await new Promise<void>((resolve) => {
+  await new Promise<void>((resolve, reject) => {
+    let heard = ctx.currentTime;
+    let heardAt = performance.now();
     const tick = () => {
+      if (ctx.currentTime !== heard) { heard = ctx.currentTime; heardAt = performance.now(); }
+      else if (performance.now() - heardAt > STALLED_MS) { reject(new Error('The sound of the video did not start')); return; }
       const time = ctx.currentTime - start;
       draw(Math.max(0, time));
       input.onProgress(Math.min(plan.totalSeconds, Math.max(0, time)), plan.totalSeconds);
@@ -145,10 +164,8 @@ export async function recordVideo(input: VideoInput): Promise<{ blob: Blob; exte
       else requestAnimationFrame(tick);
     };
     tick();
-  });
-  recorder.stop();
+  }).finally(() => recorder.stop());
   await stopped;
-  await ctx.close();
   return { blob: new Blob(chunks, { type: type.split(';')[0] }), extension: type.startsWith('video/mp4') ? 'mp4' : 'webm' };
 }
 
