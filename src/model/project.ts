@@ -467,6 +467,15 @@ export function removeChannel(p: Project, id: string): Project {
   return syncCurrentPattern(p, p.channels.filter((c) => c.id !== id));
 }
 
+/** The empty Kick a new project starts with goes when the first part arrives, unless it was used or changed. */
+export function dropStarter(before: Project, after: Project): Project {
+  const [starter, second] = before.channels;
+  if (!starter || second || before.patterns.length || after.patterns.length) return after;
+  const empty = after.channels.find((channel) => channel.id === starter.id);
+  if (empty?.name !== 'Kick' || empty.soundId !== 'kick-1' || isWritten(empty) || !after.channels.some(isWritten)) return after;
+  return removeChannel(after, empty.id);
+}
+
 export function addNote(p: Project, channelId: string, note: NoteEvent): Project {
   if (!note.id || !Number.isFinite(note.pitch) || !Number.isFinite(note.step)) return p;
   const pitch = Math.max(MIN_PITCH, Math.min(MAX_PITCH, Math.round(note.pitch)));

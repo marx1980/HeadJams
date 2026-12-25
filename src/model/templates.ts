@@ -1,3 +1,4 @@
+import { exampleSong } from './exampleSong';
 import { createChannel, createProject, type Project } from './project';
 
 const pat = (s: string) => Array.from(s.replace(/\s/g, ''), (c) => c === 'x');
@@ -13,6 +14,7 @@ export interface Template { id: string; label: string; make: () => Project }
 
 export const TEMPLATES: Template[] = [
   { id: 'empty', label: 'Empty', make: () => createProject() },
+  { id: 'example', label: 'Example song', make: exampleSong },
   {
     id: 'rock', label: 'Basic rock beat',
     make: () => build('Basic rock', 100, [

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   MAX_CHANNELS, addChannel, addCustomSound, addNote, addSampleSound, duplicateChannel, removeChannel, isWritten, setBpm,
   toggleStep, toggleLaneStep, updateChannel,
   totalSteps, arrangementLength, gridStep, type Channel, type Project, type SoundDef, type SynthParams,
-  createProject,
+  createProject, dropStarter,
 } from '../model/project';
 import { TEMPLATES } from '../model/templates';
 import { loadProject, saveProject } from '../model/storage';
@@ -20,7 +21,8 @@ import { zipParts } from '../library/zip';
 import { heardTracks, trackAlone, trackFileName } from '../model/stems';
 import { Engine } from '../audio/engine';
 import { startCapture, type CaptureResult } from '../audio/capture';
-import { CaptureSheet } from './CaptureSheet';
+import { CaptureSheet, type CapturePart } from './CaptureSheet';
+import { StartTile } from './StartTile';
 import { localRecognitionAdapter } from '../library/recognitionAdapter';
 import { captureLabel, captureTake, MY_VOICE, placeTake, voiceNotes, type CaptureChoice } from '../model/captureTake';
 import type { RecognitionResult } from '../model/recognition';
@@ -35,7 +37,7 @@ import { applyRhythm } from '../model/rhythmUse';
 import { addPersonalInstrument, addRecordedChords, personalAudio, personalManifest } from '../model/personalInstrument';
 import { applyRecognitionTake, createRecognitionTake, rebaseRecognitionTakeForTempo, removeRecognitionTake, takeBars } from '../model/recognitionProject';
 import type { RecognitionTake } from '../model/recognition';
-import { countNotes, TUTORIALS, type Tutorial, type TutorialStep, type View } from '../tutorial/tutorials';
+import { type Tutorial, type TutorialStep, type View } from '../tutorial/tutorials';
 import { TutorialMenu, TutorialOverlay } from './Tutorial';
 import { Wordmark } from './Wordmark';
 import { loadDone, saveDone } from '../tutorial/progress';
@@ -84,7 +86,7 @@ const VIEW_KEY = 'musicmaker.view';
 const BEAT_VIEW_KEY = 'musicmaker.beatView';
 const GRID_LAYOUT_KEY = 'musicmaker.gridLayout';
 const BARS_SHOWN_KEY = 'musicmaker.barsShown';
-type OpenMenu = 'file' | 'more' | 'settings' | 'help' | 'capture' | 'song';
+type OpenMenu = 'start' | 'file' | 'more' | 'settings' | 'help' | 'capture' | 'song';
 
 const TABS: { id: View; icon: IconName; label: string }[] = [
   { id: 'beat', icon: 'beat', label: 'Beat' },
@@ -183,7 +185,12 @@ export function App() {
     return isView(saved) ? saved : 'beat';
   });
   // Sound and Song tabs unlock after the first play (or immediately for returning users / "Show all").
-  const [openMenu, setOpenMenu] = useState<OpenMenu | null>(null);
+  // A first visit begins with the ways to start, unless it came for a song.
+  const [openMenu, setOpenMenu] = useState<OpenMenu | null>(() => !localStorage.getItem(SEEN_KEY) && !songPayload(window.location.hash) ? 'start' : null);
+  const closeSong = () => setOpenMenu(localStorage.getItem(SEEN_KEY) ? null : 'start');
+  useEffect(() => openMenu === 'start' ? () => localStorage.setItem(SEEN_KEY, '1') : undefined, [openMenu]);
+  const [capturePart, setCapturePart] = useState<CapturePart>('auto');
+  const openCapture = (part: CapturePart = 'auto') => { setCapturePart(part); setOpenMenu('capture'); };
   const closeMenu = useCallback(() => setOpenMenu(null), []);
   const toggleMenu = (m: OpenMenu) => setOpenMenu((cur) => (cur === m ? null : m));
   /** The track open in the Notes screen, and its open panel. */
@@ -252,7 +259,7 @@ export function App() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const dirty = useMemo(() => !projectId || savedJson !== projectJson(project), [project, projectId, savedJson]);
-  const confirmLeave = () => !dirty || countNotes(project) === 0 || window.confirm('Leave this project? Unsaved changes are lost.');
+  const confirmLeave = () => !dirty || !project.channels.some(isWritten) || window.confirm('Leave this project? Unsaved changes are lost.');
   const saveNamed = async (asNew: boolean) => {
     try {
       const target = asNew ? { ...project, name: copyName(project.name, savedProjects.map((entry) => entry.name)) } : project;
@@ -348,7 +355,7 @@ export function App() {
       if (!payload) return;
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
       void decodeSong(payload).then((song) => {
-        if (song) { setIncoming(song); setOpenMenu('song'); } else flash('Song link not readable');
+        if (song) { setIncoming(song); setOpenMenu('song'); } else { flash('Song link not readable'); closeSong(); }
       });
     };
     read();
@@ -412,7 +419,6 @@ export function App() {
     return () => { active = false; };
   }, [project.customSounds, project.personalInstruments]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!localStorage.getItem(SEEN_KEY)) startTutorial(TUTORIALS[0]);
     return () => engine.stop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -755,7 +761,7 @@ export function App() {
       flash(`${label} saved · no room for another track`, true);
       return;
     }
-    setProject(placed);
+    setProject(dropStarter(saved, placed));
     emit('capture');
     closeMenu();
     // A new tune can have a band under it next, unless there is one.
@@ -775,7 +781,7 @@ export function App() {
   const loadTemplate = (id: string) => {
     const t = TEMPLATES.find((x) => x.id === id);
     if (!t) return;
-    if (countNotes(project) > 0 && !window.confirm('Replace your current beat with this template?')) return;
+    if (project.channels.some(isWritten) && !window.confirm('Replace this project with the template?')) return;
     engine.stop();
     setProject({ ...t.make(), customSounds: project.customSounds });
     setProjectId(undefined);
@@ -795,6 +801,7 @@ export function App() {
     if (step.view) goTab(step.view);
     if (step.menu) setOpenMenu(step.menu);
     const first = projectRef.current.channels[0];
+    const withSteps = projectRef.current.channels.find((channel) => !channel.notes.length && !channel.chordEvents?.length) ?? first;
     const strums = step.pianoRoll === 'strums';
     const rollTrack = projectRef.current.channels.find((channel) => isChordTrack(channel) === strums) ?? first;
     if (step.pianoRoll && rollTrack) openNotes(rollTrack, strums ? 'chords' : step.pianoRoll === true ? undefined : step.pianoRoll as NotesPanel);
@@ -804,9 +811,9 @@ export function App() {
       setSongSheet(step.song === 'edit' ? undefined : step.song);
     }
     if (step.trackTools === 'pattern') {
-      if (!openTrack) setOpenTrack(first?.id);
+      if (!openTrack) setOpenTrack(withSteps?.id);
       setPatternTools(true);
-    } else if (step.trackTools) showTrackTools((step.trackTools === 'last' ? projectRef.current.channels.at(-1) : first)?.id);
+    } else if (step.trackTools) showTrackTools((step.trackTools === 'last' ? projectRef.current.channels.at(-1) : withSteps)?.id);
   };
   const visibleTabs = TABS;
   /** An open tile takes the whole screen on phones; wide screens keep the work visible beside it. */
@@ -1002,8 +1009,17 @@ export function App() {
                 }}>Reset all app data</button>
               </HeaderTile>
             )}
+      {openMenu === 'start' && (
+        <StartTile onHum={() => openCapture('melody')} onTap={() => openCapture('tap')}
+          onExample={() => {
+            // The song has to be the project before the tap's own Play.
+            flushSync(() => { closeMenu(); loadTemplate('example'); setView('song'); });
+            void togglePlay();
+          }}
+          onClose={() => { closeMenu(); if (prefs.hints) setNudge('beat'); }} />
+      )}
       {openMenu === 'song' && incoming && (
-        <HeaderTile label="Song" onClose={() => { if (incomingPlaying) void audition(undefined); setIncomingPlaying(false); setIncoming(undefined); closeMenu(); }}>
+        <HeaderTile label="Song" onClose={() => { if (incomingPlaying) void audition(undefined); setIncomingPlaying(false); setIncoming(undefined); closeSong(); }}>
           <div className="song-link">
             <strong id="song-link-name">{incoming.name}</strong>
             <span>{incoming.bpm} BPM · {incoming.channels.length} tracks</span>
@@ -1019,6 +1035,7 @@ export function App() {
                 const own = projectRef.current.customSounds.filter((sound) => sound.assetSource === 'user-sample'
                   && !incoming.customSounds.some((item) => item.id === sound.id));
                 setProject({ ...incoming, customSounds: [...incoming.customSounds, ...own] });
+                localStorage.setItem(SEEN_KEY, '1');
                 setProjectId(undefined);
                 setSavedJson(undefined);
                 setIncomingPlaying(false);
@@ -1032,6 +1049,7 @@ export function App() {
       )}
       {openMenu === 'capture' && (
         <CaptureSheet
+          startWith={capturePart}
           channels={project.channels.filter((channel) => !channel.lanes && findSound(project, channel.soundId)?.playbackMode !== 'one-shot')}
           beatChannels={project.channels.filter((channel) => channel.lanes)}
           hasSound={project.channels.some((channel) => !channel.mute && isWritten(channel))}
@@ -1045,7 +1063,7 @@ export function App() {
           onUseRhythm={(rhythm, use, into) => {
             const updated = applyRhythm(projectRef.current, rhythm, use, into);
             if (updated === projectRef.current) { flash('No room for another track. Choose one in Into.'); return; }
-            setProject(updated);
+            setProject(dropStarter(projectRef.current, updated));
             closeMenu();
             flash('Rhythm added', true);
           }}
@@ -1054,7 +1072,7 @@ export function App() {
             const added = addChannel(current, 'Drawn melody', 'grand-piano');
             if (added === current) { flash('No room for another track.'); return; }
             auditionRef.current = undefined;
-            setProject(updateChannel(added, added.channels.at(-1)!.id, { notes }));
+            setProject(dropStarter(current, updateChannel(added, added.channels.at(-1)!.id, { notes })));
             closeMenu();
             flash('Melody added', true);
           }}
@@ -1103,7 +1121,7 @@ export function App() {
           ))}
         </div>
         <button id="capture-btn" className="capture-btn" aria-label="Capture" title="Capture"
-          aria-haspopup="true" aria-expanded={openMenu === 'capture'} onClick={() => toggleMenu('capture')} />
+          aria-haspopup="true" aria-expanded={openMenu === 'capture'} onClick={() => openMenu === 'capture' ? closeMenu() : openCapture()} />
       </nav>
       {nudge === view && !tutorial && !message && (
         <div className="toast nudge" role="status">New here? <button onClick={() => { setNudge(null); setOpenMenu('help'); }}>Try a tutorial</button>
@@ -1308,7 +1326,7 @@ export function App() {
             flash('There is not enough channel space for this recognition result. Remove a channel and try again.');
             return false;
           }
-          setProject(updated);
+          setProject(dropStarter(project, updated));
           const kind = take.mode === 'beat' ? 'Percussion' : take.mode === 'bass' ? 'Bass' : 'Melody';
           flash(`${kind} track updated ✓${takeBars(project, take) > MAX_BARS ? ` · first ${MAX_BARS} bars` : ''}`, true);
           return true;
@@ -1355,7 +1373,7 @@ export function App() {
         </div>
 
         <div id="pane-song" role="tabpanel" aria-labelledby="tab-song" className={`pane pane-song${view === 'song' ? ' active' : ''}`}>
-          <SongScreen project={project} onChange={(next) => { auditionRef.current = undefined; setProject(next); }} onKept={(label) => flash(label, true)}
+          <SongScreen project={project} onChange={(next) => { auditionRef.current = undefined; setProject(dropStarter(project, next)); }} onKept={(label) => flash(label, true)}
             onAudition={(preview, from) => { if (preview || auditionRef.current) void audition(preview, from); }} playing={playStep !== null}
             playStep={auditionRef.current ? null : playStep} onPlayFrom={(bar) => void playFrom(bar)}
             editing={songEditing} onEditing={setSongEditing} sheet={view === 'song' ? songSheet : undefined} onSheet={setSongSheet}
@@ -1364,7 +1382,7 @@ export function App() {
               if (action === 'play') { if (!engine.playing) void togglePlay(); }
               else if (action === 'stop') { if (engine.playing) void togglePlay(); }
               else if (action === 'undo') undo();
-              else setOpenMenu('capture');
+              else openCapture();
             }} />
         </div>
       </div>
