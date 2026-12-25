@@ -69,7 +69,7 @@ export class LocalRecognitionAdapter implements RecognitionAdapter {
     return {
       mode,
       modelId: mode === 'beat' ? 'local-onset-classifier' : this.pitchEngine?.modelId ?? 'local-yin-pitch-tracker',
-      modelVersion: mode === 'beat' ? '1' : this.pitchEngine?.modelVersion ?? '2',
+      modelVersion: mode === 'beat' ? '2' : this.pitchEngine?.modelVersion ?? '2',
       events: heard.events,
       ...(heard.tuning === undefined ? {} : { tuning: heard.tuning }),
       ...(tempo.bpm === undefined ? {} : { detectedBpm: tempo.bpm }),

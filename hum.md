@@ -56,7 +56,7 @@ Promise: *if you can hum it, tap it or draw it, HeadJams turns it into editable 
 | One-step capture | **Missing** | Four steps today: record → save → open Recognition → choose sample → Recognize | Capture button and sheet (#4, #5) |
 | Hear as instrument | **Partial** | Recognised notes play on synth sounds | Sampled defaults and a Hear-as row (#11), once E2–E5 instruments exist |
 | Hum → bass | **Built (basic)** | Bass mode (low register) | Overdub flow with latency fix and headphone prompt |
-| Beatbox → drums | **Built (basic)** | Onset detection, rule-based classes (kick, snare, hats, clap, tom, cymbal), per-event reclassify, timing strength | One kit channel with lanes (#6); Mine/Tighter/Grid control; sampled kit |
+| Beatbox → drums | **Built** | Onset detection, classes from where a hit's energy lies and how long it lasts (kick, snare, closed and open hat, clap, crash), judged against the other hits of the take; per-event reclassify, timing strength | One kit channel with lanes (#6); Mine/Tighter/Grid control; sampled kit |
 | Tap → rhythm | **Missing** | — | Tap pad producing a reusable rhythm pattern for drums, bass, strum or pulses |
 | Melody → chords | **Partial** | Per-bar chord suggestion with alternatives, scale-aware; chord tracks | Key detection, 3 progression alternatives, audible audition (#10) |
 | Chord accompaniment | **Partial** | Accompaniment styles (Acoustic, Pop, Electronic, Orchestral), separate tracks | Realistic guitar (E3–E4), piano and strings (E5) |
