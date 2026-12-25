@@ -1,135 +1,263 @@
 import type { PercussionClass, PercussionEvent } from '../model/recognition';
 
-interface AnalysisFrame {
-  start: number;
-  rms: number;
-}
+/** Finding the hits of a beatboxed or tapped beat, and which drum each one stands for. */
 
-function median(values: number[]): number {
-  if (!values.length) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.floor(sorted.length / 2)];
-}
+/** How often the loudness is looked at, and over how long, in seconds. */
+const HOP = 0.005;
+const LOOK = 0.01;
+/** Two hits are at least this far apart; the vowel of a spoken "puh" or "kah" comes up to this long after its consonant. */
+const APART = 0.09;
+const VOWEL = 0.115;
+/** How much of a hit decides what it is. */
+const HIT = 0.09;
 
-function analyseSpectrum(samples: Float32Array, sampleRate: number, start: number): {
-  centroid: number;
-  zeroCrossingRate: number;
-  rms: number;
-  duration: number;
-} {
-  const length = Math.min(512, samples.length - start);
-  if (length < 8) return { centroid: 0, zeroCrossingRate: 0, rms: 0, duration: 0 };
-  const spectrumBins = 32;
-  let magnitudeSum = 0;
-  let weightedFrequency = 0;
-  let crossings = 0;
-  let energy = 0;
-  let previous = samples[start];
-  for (let index = 0; index < length; index++) {
-    const value = samples[start + index];
-    energy += value * value;
-    if ((value < 0) !== (previous < 0)) crossings++;
-    previous = value;
+/** Without the rumble of handling, wind and breath below the lowest kick (two poles at 60 Hz). */
+function withoutRumble(samples: Float32Array, sampleRate: number): Float32Array {
+  const omega = 2 * Math.PI * 60 / sampleRate;
+  const cosine = Math.cos(omega);
+  const alpha = Math.sin(omega) / Math.SQRT2;
+  const out = new Float32Array(samples.length);
+  let x1 = 0; let x2 = 0; let y1 = 0; let y2 = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const x = samples[i];
+    const y = ((1 + cosine) / 2 * (x - 2 * x1 + x2) + 2 * cosine * y1 - (1 - alpha) * y2) / (1 + alpha);
+    x2 = x1; x1 = x; y2 = y1; y1 = y;
+    out[i] = y;
   }
-  for (let bin = 1; bin <= spectrumBins; bin++) {
-    const frequency = bin * sampleRate / (2 * spectrumBins);
-    let real = 0;
-    let imaginary = 0;
-    for (let index = 0; index < length; index++) {
-      const window = 0.5 - 0.5 * Math.cos(2 * Math.PI * index / length);
-      const angle = 2 * Math.PI * bin * index / length;
-      const value = samples[start + index] * window;
-      real += value * Math.cos(angle);
-      imaginary -= value * Math.sin(angle);
+  return out;
+}
+
+/** Loudness in dB every HOP, and the same for what lies above 3 kHz: a hat is heard there over a kick that still rings. */
+function loudness(samples: Float32Array, sampleRate: number): { all: number[]; high: number[] } {
+  const hop = Math.max(1, Math.round(sampleRate * HOP));
+  const look = Math.max(hop, Math.round(sampleRate * LOOK));
+  const k = Math.exp(-2 * Math.PI * Math.min(3000, sampleRate * 0.4) / sampleRate);
+  const high = new Float32Array(samples.length);
+  // Two poles: a voice under the hat must not come through.
+  let low = 0; let lower = 0;
+  for (let i = 0; i < samples.length; i++) {
+    low += (1 - k) * (samples[i] - low);
+    const once = samples[i] - low;
+    lower += (1 - k) * (once - lower);
+    high[i] = once - lower;
+  }
+  const levels = (wave: Float32Array) => {
+    const out: number[] = [];
+    for (let start = 0; start < wave.length; start += hop) {
+      const end = Math.min(wave.length, start + look);
+      let energy = 0;
+      for (let i = start; i < end; i++) energy += wave[i] * wave[i];
+      out.push(10 * Math.log10(energy / (end - start) + 1e-12));
     }
-    const magnitude = Math.hypot(real, imaginary);
-    magnitudeSum += magnitude;
-    weightedFrequency += magnitude * frequency;
-  }
-  return {
-    centroid: magnitudeSum ? weightedFrequency / magnitudeSum : 0,
-    zeroCrossingRate: crossings / length,
-    rms: Math.sqrt(energy / length),
-    duration: length / sampleRate,
+    return out;
   };
+  return { all: levels(samples), high: levels(high) };
 }
 
-function classify(samples: Float32Array, sampleRate: number, start: number): {
-  type: PercussionClass;
-  confidence: number;
-  velocity: number;
-} {
-  const features = analyseSpectrum(samples, sampleRate, start);
-  const max = samples.length ? Math.max(...samples.subarray(start, Math.min(samples.length, start + 512)).map(Math.abs)) : 0;
-  if (!features.rms || max < 0.005) return { type: 'unknown', confidence: 0.1, velocity: 0.05 };
-
-  let type: PercussionClass;
-  let confidence: number;
-  if (features.centroid < 450) {
-    type = features.duration > 0.03 && features.zeroCrossingRate < 0.035 ? 'kick' : 'bass';
-    confidence = type === 'kick' ? 0.7 : 0.48;
-  } else if (features.centroid > 3800) {
-    type = features.duration > 0.035 && features.zeroCrossingRate > 0.16 ? 'open-hat' : 'closed-hat';
-    confidence = 0.58;
-    if (features.centroid > 6500) {
-      type = 'cymbal';
-      confidence = 0.66;
+/**
+ * Where the loudness jumps up: by `rise` dB over the quietest moment since the hit before, to at least `least`.
+ * The place is the steepest part of the jump, which is where a hit is heard.
+ */
+function jumps(levels: readonly number[], rise: number, least: number): number[] {
+  const found: number[] = [];
+  const ahead = Math.round(0.03 / HOP);
+  const apart = Math.round(APART / HOP);
+  let quiet = levels[0] ?? 0;
+  let last = -Infinity;
+  for (let i = 1; i < levels.length; i++) {
+    quiet = Math.min(quiet, levels[i - 1]);
+    if (levels[i] < least || levels[i] < quiet + rise || i - last < apart) continue;
+    let steepest = i;
+    for (let j = Math.max(1, i - 2); j <= Math.min(levels.length - 1, i + 2); j++) {
+      if (levels[j] - levels[j - 1] > levels[steepest] - levels[steepest - 1]) steepest = j;
     }
-  } else if (features.centroid > 1600 && features.zeroCrossingRate > 0.12) {
-    type = 'clap';
-    confidence = 0.62;
-  } else if (features.centroid > 700 && features.zeroCrossingRate > 0.07) {
-    type = 'snare';
-    confidence = 0.63;
-  } else if (features.centroid <= 1600) {
-    type = 'tom';
-    confidence = 0.5;
-  } else {
-    type = 'unknown';
-    confidence = 0.35;
+    found.push(steepest);
+    last = i;
+    // On to the top of this hit; the next one has to rise out of what follows.
+    let top = i;
+    for (let j = i; j <= Math.min(levels.length - 1, i + ahead); j++) if (levels[j] > levels[top]) top = j;
+    i = top;
+    quiet = levels[top];
   }
-  return {
-    type,
-    confidence,
-    velocity: Math.max(0.05, Math.min(1, features.rms / 0.35)),
-  };
+  return found;
 }
 
-export function detectOnsets(samples: Float32Array, sampleRate: number, sensitivity = 0.5): PercussionEvent[] {
-  if (sampleRate <= 0 || samples.length < 8) return [];
-  const frameSize = Math.max(1, Math.floor(sampleRate * 0.01));
-  const frames: AnalysisFrame[] = [];
-  for (let start = 0; start < samples.length; start += frameSize) {
+/** Power per frequency (radix-2 FFT). `real.length` is a power of two. */
+function power(real: Float64Array): Float64Array {
+  const n = real.length;
+  const imaginary = new Float64Array(n);
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) [real[i], real[j]] = [real[j], real[i]];
+  }
+  for (let size = 2; size <= n; size *= 2) {
+    const half = size / 2;
+    for (let k = 0; k < half; k++) {
+      const cos = Math.cos(-2 * Math.PI * k / size);
+      const sin = Math.sin(-2 * Math.PI * k / size);
+      for (let a = k; a < n; a += size) {
+        const b = a + half;
+        const re = real[b] * cos - imaginary[b] * sin;
+        const im = real[b] * sin + imaginary[b] * cos;
+        real[b] = real[a] - re; imaginary[b] = imaginary[a] - im;
+        real[a] += re; imaginary[a] += im;
+      }
+    }
+  }
+  return Float64Array.from({ length: n / 2 }, (_, i) => real[i] ** 2 + imaginary[i] ** 2);
+}
+
+/** What a hit sounds like: the shares of its energy that are low, middle and high, and how long it lasts. */
+export interface HitShape {
+  /** 40–400 Hz: the thump of a kick. */
+  low: number;
+  /** 400–1000 Hz. */
+  body: number;
+  /** 1–2.5 kHz: a clap. */
+  middle: number;
+  /** 2.5–5 kHz: the crack of a snare. */
+  crack: number;
+  /** Above 5 kHz: the hiss of a hat. */
+  hiss: number;
+  /** Until it is 20 dB down, in seconds. */
+  seconds: number;
+}
+
+export function hitShape(samples: Float32Array, sampleRate: number, start: number, end: number): HitShape {
+  const length = Math.max(8, Math.min(Math.round(sampleRate * HIT), end - start));
+  let size = 256;
+  while (size < length) size *= 2;
+  const piece = new Float64Array(size);
+  // Full at the start, where the hit is, and fading out.
+  for (let i = 0; i < length; i++) piece[i] = (samples[start + i] ?? 0) * (0.5 + 0.5 * Math.cos(Math.PI * i / length));
+  const spectrum = power(piece);
+  const share = (from: number, to: number) => {
+    let sum = 0;
+    for (let bin = Math.ceil(from * size / sampleRate); bin < Math.min(spectrum.length, to * size / sampleRate); bin++) sum += spectrum[bin];
+    return sum;
+  };
+  const parts = [share(40, 400), share(400, 1000), share(1000, 2500), share(2500, 5000), share(5000, 16000)];
+  const all = parts.reduce((sum, part) => sum + part, 0) || 1;
+  const [low, body, middle, crack, hiss] = parts.map((part) => part / all);
+
+  const hop = Math.max(1, Math.round(sampleRate * LOOK));
+  let top = 0;
+  let last = start;
+  for (let at = start; at < end; at += hop) {
     let energy = 0;
-    const end = Math.min(samples.length, start + frameSize);
-    for (let index = start; index < end; index++) energy += samples[index] * samples[index];
-    frames.push({ start, rms: Math.sqrt(energy / (end - start)) });
+    const until = Math.min(end, at + hop);
+    for (let i = at; i < until; i++) energy += samples[i] * samples[i];
+    energy /= until - at;
+    top = Math.max(top, energy);
+    if (energy > top / 100) last = until;
   }
-  const peak = Math.max(0, ...frames.map((frame) => frame.rms));
-  if (peak < 0.005) return [];
-  const floor = median(frames.map((frame) => frame.rms));
-  const threshold = Math.max(0.006, peak * (0.09 - Math.max(0, Math.min(1, sensitivity)) * 0.055), floor * 2.2);
-  const events: PercussionEvent[] = [];
-  let lastOnset = -Infinity;
-  for (let index = 1; index < frames.length - 1; index++) {
-    const current = frames[index];
-    const previous = frames[index - 1];
-    const next = frames[index + 1];
-    const rising = current.rms - previous.rms;
-    const localPeak = current.rms >= next.rms;
-    if (current.rms < threshold || rising < peak * 0.012 || !localPeak) continue;
-    const onsetSeconds = current.start / sampleRate;
-    if (onsetSeconds - lastOnset < 0.075) continue;
-    const onset = classify(samples, sampleRate, current.start);
-    if (onset.confidence < 0.4) onset.type = 'unknown';
-    events.push({
-      id: `percussion-${events.length + 1}`,
-      type: onset.type,
-      startSeconds: onsetSeconds,
-      velocity: onset.velocity,
-      confidence: onset.confidence,
-    });
-    lastOnset = onsetSeconds;
+  return { low, body, middle, crack, hiss, seconds: (last - start) / sampleRate };
+}
+
+const hissed = (shape: HitShape) => shape.hiss > 0.25 && shape.hiss > 1.3 * (shape.middle + shape.crack);
+const noiseOf = (shape: HitShape) => shape.middle + shape.crack + shape.hiss;
+
+/**
+ * How much noise a kick of this take may have. A phone's microphone takes the depth out of every kick, so the deepest
+ * hits of the take show what a kick sounds like in it; with clean ones among them, a noisy deep hit is a snare.
+ */
+export function kickNoise(shapes: readonly HitShape[]): number {
+  const deep = shapes.filter((shape) => shape.low > 0.5 && shape.low > shape.body).map(noiseOf);
+  return deep.length ? Math.min(0.25, Math.max(0.12, 2.5 * Math.min(...deep))) : 0.12;
+}
+
+/** The drum a hit stands for, and how sure that is (0–1). */
+export function drumFor(shape: HitShape, mostNoise = 0.12): { type: PercussionClass; confidence: number } {
+  const noise = noiseOf(shape);
+  // Hissed ("ts"): a hat, open when it goes on; a long hiss is a crash.
+  if (hissed(shape)) {
+    const type = shape.seconds > 0.6 ? 'cymbal' : shape.seconds > 0.2 ? 'open-hat' : 'closed-hat';
+    return { type, confidence: Math.min(0.95, 0.45 + shape.hiss / 2) };
   }
-  return events;
+  // Nearly all of it deep ("b", "p", "boom"): a kick.
+  if (shape.low > shape.body && noise < mostNoise) return { type: 'kick', confidence: Math.min(0.95, 0.6 + (mostNoise - noise) * 3) };
+  // Claps ring in the middle and last longer than a spoken "ka".
+  if (shape.middle > 0.45 && shape.low < 0.1 && shape.hiss < 0.15 && shape.seconds > 0.17) return { type: 'clap', confidence: 0.65 };
+  return { type: 'snare', confidence: Math.min(0.9, 0.5 + Math.max(0, noise - mostNoise)) };
+}
+
+/** The drums of a take: what its hits are next to each other. */
+export function drumsFor(shapes: readonly HitShape[]): ReturnType<typeof drumFor>[] {
+  const mostNoise = kickNoise(shapes);
+  const drums = shapes.map((shape) => drumFor(shape, mostNoise));
+  if (drums.some((drum) => drum.type === 'kick')) return drums;
+  // Spoken beats ("puh", "kah") can have no clean kick. When their hits are of two kinds, the deeper one is it.
+  const depth = (shape: HitShape) => shape.low + shape.body / 2 - shape.middle / 2 - shape.crack - shape.hiss;
+  const depths = shapes.filter((_, index) => drums[index].type === 'snare').map(depth).sort((a, b) => a - b);
+  const gaps = depths.slice(1).map((value, index) => value - depths[index]);
+  const widest = Math.max(0, ...gaps);
+  if (widest < 0.2) return drums;
+  const border = depths[gaps.indexOf(widest)] + widest / 2;
+  return drums.map((drum, index) => drum.type === 'snare' && depth(shapes[index]) > border ? { type: 'kick', confidence: 0.5 } : drum);
+}
+
+interface Hit {
+  /** Its first sample. */
+  from: number;
+  /** Loudness at its top, in dB. */
+  level: number;
+  shape: HitShape;
+}
+
+function findHits(recording: Float32Array, sampleRate: number, sensitivity: number): Hit[] {
+  if (sampleRate <= 0 || recording.length < 8) return [];
+  const samples = withoutRumble(recording, sampleRate);
+  const { all, high } = loudness(samples, sampleRate);
+  if (!all.some((level) => level > -46)) return [];
+  // The room is as loud as the quiet moments; a hit stands out from it, and is not much weaker than the loudest one.
+  const eager = 12 * (Math.max(0, Math.min(1, sensitivity)) - 0.5);
+  const least = (levels: readonly number[]) =>
+    Math.max(-60, [...levels].sort((a, b) => a - b)[Math.floor(levels.length * 0.1)] + 9, levels.reduce((a, b) => Math.max(a, b), -Infinity) - 22 - eager);
+  const hits = [
+    ...jumps(all, 9 - eager / 2, least(all)),
+    ...jumps(high, 12 - eager / 2, least(high)),
+  ].sort((a, b) => a - b);
+  const starts: number[] = [];
+  for (const hit of hits) if (!starts.length || (hit - starts.at(-1)!) * HOP >= APART) starts.push(hit);
+
+  const hop = Math.max(1, Math.round(sampleRate * HOP));
+  const levelAt = (start: number) => Math.max(...all.slice(start, start + Math.round(0.05 / HOP)));
+  // The loudness of a moment reaches a hop further than its start, so that is where the jump is.
+  const place = (start: number) => Math.min(samples.length - 1, (start + 1) * hop);
+  const shapeOf = (index: number) =>
+    hitShape(samples, sampleRate, place(starts[index]), starts[index + 1] === undefined ? samples.length : place(starts[index + 1]));
+  for (let index = starts.length - 1; index > 0; index--) {
+    if ((starts[index] - starts[index - 1]) * HOP > VOWEL || levelAt(starts[index]) < levelAt(starts[index - 1])) continue;
+    const { crack, hiss } = shapeOf(index);
+    // A deep sound right after a hat is the next kick.
+    if (crack + hiss < 0.15 && !hissed(shapeOf(index - 1))) starts.splice(index, 1);
+  }
+  return starts.map((start, index) => ({ from: place(start), level: levelAt(start), shape: shapeOf(index) }));
+}
+
+/**
+ * Whether a take is beatboxed or tapped, not sung: it has noisy hits, and hardly any of its sound goes on like a note.
+ * Words sung to a tune are noisy too, but their vowels last.
+ */
+export function soundsLikeBeat(samples: Float32Array, sampleRate: number): boolean {
+  const shapes = findHits(samples, sampleRate, 0.5).map((hit) => hit.shape);
+  const bright = ({ crack, hiss }: HitShape) => crack + hiss > 0.4;
+  if (shapes.length < 3 || shapes.filter((shape) => bright(shape) || noiseOf(shape) > 0.5).length < shapes.length * 0.15) return false;
+  const time = (some: readonly HitShape[]) => some.reduce((sum, shape) => sum + shape.seconds, 0);
+  return time(shapes.filter((shape) => shape.seconds >= 0.18 && !bright(shape))) < time(shapes) * 0.25;
+}
+
+/** The hits of a beatboxed or tapped beat. `sensitivity` (0–1) decides how weak a hit still counts. */
+export function detectOnsets(samples: Float32Array, sampleRate: number, sensitivity = 0.5): PercussionEvent[] {
+  const hits = findHits(samples, sampleRate, sensitivity);
+  const drums = drumsFor(hits.map((hit) => hit.shape));
+  return hits.map(({ from, level }, index) => ({
+    id: `percussion-${index + 1}`,
+    type: drums[index].type,
+    startSeconds: from / sampleRate,
+    velocity: Math.max(0.05, Math.min(1, 10 ** (level / 20) / 0.35)),
+    confidence: drums[index].confidence,
+  }));
 }

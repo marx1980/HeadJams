@@ -1,4 +1,5 @@
 import type { RecognitionMode } from '../model/recognition';
+import { soundsLikeBeat } from './beatboxRecognition';
 import { recognizePitch } from './pitchRecognition';
 
 /**
@@ -19,6 +20,7 @@ export function guessCaptureKind(samples: Float32Array, sampleRate: number): Rec
   }
   const activeSeconds = levels.filter((rms) => rms > peak * 0.1).length * frame / sampleRate;
   if (activeSeconds <= 0) return 'melody';
+  if (soundsLikeBeat(samples, sampleRate)) return 'beat';
   const notes = recognizePitch(samples, sampleRate, 'melody');
   const voicedSeconds = notes.reduce((sum, note) => sum + note.durationSeconds, 0);
   if (voicedSeconds / activeSeconds < 0.45) return 'beat';
