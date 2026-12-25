@@ -161,6 +161,7 @@ export const TUTORIALS: Tutorial[] = [
       { text: 'Your work saves automatically. Name the project and tap Save to keep it in your list.', menu: 'file', target: '#save-btn', done: (s) => s.events.has('save') },
       { menu: 'file', text: 'Tap Save to file for a backup with your recordings. Open file brings it back on any device.', target: '#save-file', done: (s) => s.events.has('save-file') },
       { menu: 'file', text: 'Tap Export WAV to download your loop as an audio file.', target: '#export-btn', done: (s) => s.events.has('export') },
+      info('Share audio sends it as a small MP3 through your phone’s share menu.', { menu: 'file', target: '#share-audio' }),
     ],
   },
   {

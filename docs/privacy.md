@@ -7,7 +7,7 @@ HeadJams processes projects, recordings, samples, recognition, and audio exports
 - Project data, instrument assignments, and recognition event metadata are saved in browser `localStorage` so the project can be restored on a later visit.
 - Imported and recorded sample audio, including its original audio and processing settings, is stored in browser IndexedDB.
 - Sound favourites, recent sounds, selected screen, and tutorial preferences are stored in `localStorage`.
-- Microphone access is requested by the browser only when recording is started. The recording remains in the browser unless you choose to export it or otherwise share it.
+- Microphone access is requested by the browser only when recording is started. The recording remains in the browser unless you choose to export it or otherwise share it. Share audio makes the file on the device; where it goes is what you pick in the device's own share menu.
 
 This data is not encrypted by HeadJams. Anyone with access to the same browser profile or same-origin page scripts may be able to access it. Browser storage can be removed using the browser's site-data controls; doing so permanently removes saved projects and samples. The app asks the browser to keep this storage when you save a project or a recording; quotas and eviction stay under the browser's control. File › **Save to file** puts the project and its recordings in one `.headjams` file on your device, and **Open file** brings it back.
 
