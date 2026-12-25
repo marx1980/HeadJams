@@ -1,4 +1,5 @@
 import { ANALYSIS_RATE, FRAME_SIZE } from '../library/pitchRecognition';
+import { microphoneOpens } from '../platform/audioSession';
 
 /** One-shot microphone capture for the Capture sheet (hum.md H1). */
 
@@ -65,9 +66,10 @@ export async function startCapture(offsetFor: (recorderStartMs: number, inputLat
   if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
     throw new Error('Audio recording is not supported in this browser.');
   }
+  const microphoneCloses = microphoneOpens();
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { noiseSuppression: false, autoGainControl: false, echoCancellation: true },
-  });
+  }).catch((reason) => { microphoneCloses(); throw reason; });
   const recorder = new MediaRecorder(stream);
   const chunks: Blob[] = [];
   let offset: number | undefined;
@@ -77,7 +79,7 @@ export async function startCapture(offsetFor: (recorderStartMs: number, inputLat
     offset = offsetFor(performance.now(), Number.isFinite(settings?.latency) ? settings!.latency! : 0);
   };
   const live = monitor(stream);
-  const release = () => { live?.close(); stream.getTracks().forEach((track) => track.stop()); };
+  const release = () => { live?.close(); stream.getTracks().forEach((track) => track.stop()); microphoneCloses(); };
   recorder.start();
   return {
     ...(live ? { listen: live.listen } : {}),

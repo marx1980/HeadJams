@@ -17,6 +17,7 @@ A PWA built with TypeScript, React and Vite, deployed to GitHub Pages by `.githu
 - The scheduler ticks every 25 ms and schedules grid steps 100 ms ahead, with swing.
 - On each step, `compileStep` (`src/audio/performance.ts`) turns grid hits, notes and chord events (voicing plus strum stagger) into voice events.
 - The live engine plays those voices (pitch-shifted synth or sample) through a master chain: filter, 3-band EQ, delay, reverb.
+- `src/platform/audioSession.ts` is the only place that sets the iPhone's audio session: `playback` while the page makes sound, `auto` while a microphone is open. New code that opens a microphone calls `microphoneOpens()` before and the function it returns after.
 - WAV export mixes the same voice events in pure DSP inside a worker, which has no Web Audio. Each side keeps its own step-length arithmetic, so exports are bit-identical to before the compiler existed.
 
 ## Audio target (`expansion.md` E1 onwards)
