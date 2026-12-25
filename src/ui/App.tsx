@@ -21,6 +21,7 @@ import { zipParts } from '../library/zip';
 import { heardTracks, trackAlone, trackFileName } from '../model/stems';
 import { Engine } from '../audio/engine';
 import { startCapture, type CaptureResult } from '../audio/capture';
+import type { ExportOptions } from '../audio/exportWorker';
 import { CaptureSheet, type CapturePart } from './CaptureSheet';
 import { StartTile } from './StartTile';
 import { localRecognitionAdapter } from '../library/recognitionAdapter';
@@ -67,6 +68,7 @@ import { loadTheme, saveTheme, type ThemeId } from './themes';
 import { recordedMidiEvent, type MidiMessage, type RecordedMidiNote } from '../platform/midi';
 import { clearAllSamples } from '../library/sampleStorage';
 import { keepStorage } from '../platform/persist';
+import { shareFile } from '../platform/shareFile';
 import { decodeProjectFile, encodeProjectFile, placeSamples, PROJECT_FILE_EXTENSION, projectSampleIds } from '../model/projectFile';
 import { clearAppData, loadPreferences, savePreferences, MIDI_INPUT_KEY, type VoiceLanguage } from './preferences';
 import { HeaderMenu, HeaderTile } from './Popover';
@@ -96,6 +98,9 @@ const TABS: { id: View; icon: IconName; label: string }[] = [
 ];
 /** Screens that fit one bar of steps: narrow, or a phone on its side. */
 const ONE_BAR = '(max-width: 600px), (max-height: 480px)';
+/** A file for the share menu, and what it was made from. */
+interface MadeFile { kind: 'audio' | 'video'; file: File; project: Project; shape?: VideoShape }
+const sendLabel = ({ file }: MadeFile) => `Send ${(file.size / 1e6).toFixed(file.size < 1e7 ? 1 : 0)} MB`;
 const isView = (v: string | null): v is View => TABS.some((t) => t.id === v);
 
 export function App() {
@@ -202,6 +207,7 @@ export function App() {
   const [message, setMessage] = useState('');
   const [toastUndo, setToastUndo] = useState(false);
   const [toastBand, setToastBand] = useState(false);
+  const [toastSend, setToastSend] = useState<MadeFile>();
   const toastTimerRef = useRef<number | undefined>(undefined);
   const [sampleData, setSampleData] = useState<Map<string, SampleData>>(() => new Map());
   const [samplesLoaded, setSamplesLoaded] = useState(false);
@@ -348,6 +354,11 @@ export function App() {
   const [shareUrl, setShareUrl] = useState('');
   const [videoShape, setVideoShape] = useState<VideoShape>('vertical');
   const [videoProgress, setVideoProgress] = useState('');
+  // Made and waiting for a tap to be sent, as long as it is still what the project sounds like.
+  const [madeFiles, setMadeFiles] = useState<{ audio?: MadeFile; video?: MadeFile }>({});
+  const audioToSend = madeFiles.audio?.project === project ? madeFiles.audio : undefined;
+  const videoToSend = madeFiles.video?.project === project && madeFiles.video.shape === videoShape ? madeFiles.video : undefined;
+  const [sharingAudio, setSharingAudio] = useState(false);
   useEffect(() => { if (playStep === null) setIncomingPlaying(false); }, [playStep]);
   useEffect(() => {
     const read = () => {
@@ -568,8 +579,8 @@ export function App() {
     flash(`${kit.name} applied · patterns preserved ✓`, true);
   };
 
-  /** Render the project to WAV in a worker with the sampled instruments it uses. */
-  const renderWav = async (target: Project, options: { sampleRate: number; bitDepth: 16 | 24; normalize: boolean }) => {
+  /** Render the project to a sound file in a worker with the sampled instruments it uses. */
+  const renderFile = async (target: Project, options: ExportOptions) => {
     const samples = [...sampleData.values()].map((sample) => ({
       id: sample.id,
       samples: sample.samples.slice(),
@@ -608,7 +619,7 @@ export function App() {
     setExporting(true);
     flash('Preparing WAV export…');
     try {
-      const wav = await renderWav(project, { sampleRate: exportSampleRate, bitDepth: exportBitDepth, normalize: normalizeExport });
+      const wav = await renderFile(project, { sampleRate: exportSampleRate, format: { type: 'wav', bitDepth: exportBitDepth }, normalize: normalizeExport });
       download(new Blob([wav], { type: 'audio/wav' }), `${fileBase()}.wav`);
       emit('export');
       flash('WAV exported ✓');
@@ -628,7 +639,7 @@ export function App() {
       const files: { name: string; data: Uint8Array }[] = [];
       for (const [index, track] of tracks.entries()) {
         setTracksProgress(`Track ${index + 1}/${tracks.length}`);
-        const wav = await renderWav(trackAlone(project, track.id), { sampleRate: exportSampleRate, bitDepth: exportBitDepth, normalize: false });
+        const wav = await renderFile(trackAlone(project, track.id), { sampleRate: exportSampleRate, format: { type: 'wav', bitDepth: exportBitDepth }, normalize: false });
         files.push({ name: trackFileName(index, track.name), data: new Uint8Array(wav) });
       }
       download(new Blob(zipParts(files) as BlobPart[], { type: 'application/zip' }), `${fileBase()}_tracks.zip`);
@@ -647,12 +658,39 @@ export function App() {
     flash('MIDI exported ✓');
   };
 
+  /** Send a file through the phone's share menu, or save it where there is none. It may have to wait for a tap. */
+  const sendFile = async (sending: MadeFile, tapped = false) => {
+    const { kind, file } = sending;
+    const label = kind === 'audio' ? 'MP3' : 'Video';
+    const outcome = await shareFile(file);
+    const waits = outcome === 'cancelled' || (outcome === 'needs-tap' && !tapped);
+    setMadeFiles((files) => ({ ...files, [kind]: waits ? sending : undefined }));
+    if (outcome === 'shared') flash(`${label} sent ✓`);
+    else if (outcome === 'needs-tap' && waits) flash(`${label} ready`, false, false, sending);
+    else if (!waits) { download(file, file.name); flash(`${label} saved ✓`); }
+  };
+  const shareAudio = async () => {
+    if (audioToSend) { await sendFile(audioToSend, true); return; }
+    if (sharingAudio) return;
+    setSharingAudio(true);
+    try {
+      const mp3 = await renderFile(project, { sampleRate: 44100, format: { type: 'mp3' }, normalize: true });
+      const file = new File([mp3], `${fileBase()}.mp3`, { type: 'audio/mpeg' });
+      await sendFile({ kind: 'audio', file, project });
+    } catch {
+      flash('MP3 failed');
+    } finally {
+      setSharingAudio(false);
+    }
+  };
+
   const exportVideo = async () => {
+    if (videoToSend) { await sendFile(videoToSend, true); return; }
     if (videoProgress) return;
     setVideoProgress('0 s');
     try {
       if (engine.playing) { engine.stop(); auditionRef.current = undefined; }
-      const songWav = await renderWav(project, { sampleRate: 48000, bitDepth: 16, normalize: true });
+      const songWav = await renderFile(project, { sampleRate: 48000, format: { type: 'wav', bitDepth: 16 }, normalize: true });
       const withOriginal = project.channels.find((channel) => channel.original);
       const sampleId = withOriginal && project.customSounds.find((sound) => sound.id === withOriginal.original!.soundId)?.sampleId;
       const data = sampleId ? sampleDataRef.current.get(sampleId) : undefined;
@@ -662,11 +700,7 @@ export function App() {
         onProgress: (seconds, total) => setVideoProgress(`${Math.floor(seconds)}/${Math.ceil(total)} s`),
       });
       const file = new File([blob], `${fileBase()}.${extension}`, { type: blob.type });
-      try {
-        if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: project.name }); flash('Video ready ✓'); return; }
-      } catch { /* share cancelled: download instead */ }
-      download(blob, file.name);
-      flash('Video exported ✓');
+      await sendFile({ kind: 'video', file, project, shape: videoShape });
     } catch {
       flash('Video export failed');
     } finally {
@@ -769,12 +803,13 @@ export function App() {
     const tune = placed.channels.length > saved.channels.length && Boolean(placed.channels.at(-1)?.notes.length);
     flash(takeBars(saved, take) > MAX_BARS ? `${label} added · first ${MAX_BARS} bars` : `${label} added`, true, tune && !band.style && band.parts.length > 0);
   };
-  const flash = (m: string, undoable = false, band = false) => {
+  const flash = (m: string, undoable = false, band = false, sending?: MadeFile) => {
     window.clearTimeout(toastTimerRef.current);
     setMessage(m);
     setToastUndo(undoable);
     setToastBand(band);
-    toastTimerRef.current = window.setTimeout(() => setMessage(''), band ? 8000 : undoable ? 5000 : 2500);
+    setToastSend(sending);
+    toastTimerRef.current = window.setTimeout(() => setMessage(''), band || sending ? 8000 : undoable ? 5000 : 2500);
   };
   const preview = (d: SoundDef | undefined, vol?: number) => { if (d) { void engine.preview(d, vol); emit('preview'); } };
 
@@ -915,16 +950,20 @@ export function App() {
                   if (file) void openFile(file);
                 }} />
                 <h3>Share</h3>
-                <button id="share-link" className="secondary" onClick={() => {
-                  void songLink(project, window.location.origin + import.meta.env.BASE_URL).then(async (url) => {
-                    setShareUrl(url);
-                    try {
-                      if (navigator.share) { await navigator.share({ title: project.name, url }); return; }
-                      await navigator.clipboard.writeText(url);
-                      flash('Link copied ✓');
-                    } catch { /* share cancelled or clipboard blocked: the link stays in the field */ }
-                  });
-                }}><Icon name="share" className="inline-icon" /> Share link</button>
+                <div className="row save-row">
+                  <button id="share-link" className="secondary" onClick={() => {
+                    void songLink(project, window.location.origin + import.meta.env.BASE_URL).then(async (url) => {
+                      setShareUrl(url);
+                      try {
+                        if (navigator.share) { await navigator.share({ title: project.name, url }); return; }
+                        await navigator.clipboard.writeText(url);
+                        flash('Link copied ✓');
+                      } catch { /* share cancelled or clipboard blocked: the link stays in the field */ }
+                    });
+                  }}><Icon name="share" className="inline-icon" /> Share link</button>
+                  <button id="share-audio" className={audioToSend ? 'on' : 'secondary'} disabled={sharingAudio} onClick={() => void shareAudio()}>
+                    <Icon name="share" className="inline-icon" /> {sharingAudio ? 'Preparing…' : audioToSend ? sendLabel(audioToSend) : 'Share audio'}</button>
+                </div>
                 {shareUrl && <input id="share-url" aria-label="Song link" readOnly value={shareUrl} onFocus={(event) => event.currentTarget.select()} />}
                 <h3>Export</h3>
                 <label>WAV sample rate
@@ -957,8 +996,8 @@ export function App() {
                         <option value="square">Square</option>
                       </select>
                     </label>
-                    <button id="export-video" disabled={Boolean(videoProgress)} onClick={() => void exportVideo()}>
-                      {videoProgress ? `Recording ${videoProgress}` : 'Export video'}</button>
+                    <button id="export-video" className={videoToSend ? 'on' : undefined} disabled={Boolean(videoProgress)} onClick={() => void exportVideo()}>
+                      {videoProgress ? `Recording ${videoProgress}` : videoToSend ? sendLabel(videoToSend) : 'Export video'}</button>
                   </div>
                 )}
               </HeaderTile>
@@ -1108,6 +1147,7 @@ export function App() {
       )}
       {message && <div className="toast" role="status">{message}
         {toastBand && <button onClick={() => { setMessage(''); setSongEditing(false); setSongSheet('band'); setView('song'); }}>Band</button>}
+        {toastSend && <button onClick={() => { setMessage(''); void sendFile(toastSend, true); }}>Send</button>}
         {toastUndo && <button onClick={() => { undo(); setMessage(''); }}>Undo</button>}</div>}
 
 

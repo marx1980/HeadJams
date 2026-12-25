@@ -7,11 +7,11 @@ A PWA built with TypeScript, React and Vite, deployed to GitHub Pages by `.githu
 
 ## Code layout
 - `src/model`: the project model (channels with steps, notes and chord events; patterns; arrangement; effects), persistence and versioned migrations (`storage.ts`), music theory and guitar voicing (`music.ts`), and recognition-to-project mapping.
-- `src/audio`: the live engine (`engine.ts`), the look-ahead step scheduler (`scheduler.ts`), the offline WAV renderer (`render.ts`, run in `exportWorker.ts`), and the WAV encoder.
+- `src/audio`: the live engine (`engine.ts`), the look-ahead step scheduler (`scheduler.ts`), the offline renderer (`render.ts`, run in `exportWorker.ts`), and the WAV and MP3 encoders.
 - `src/library`: the instrument registry and built-in DSP sounds, `SoundSource` (synth or sample), sample storage (IndexedDB) and processing, drum kits, chord suggestion, arrangement styles, and pitch, onset and tempo recognition.
 - `src/ui`: React screens (Beat, Mix, Library, Song), the header tiles, the sound picker, the Sample editor, recognition, MIDI input and the popover.
 - `src/tutorial`: tutorial and workflow data, plus progress tracking.
-- `src/platform`: the offline service-worker source and the MIDI bridge.
+- `src/platform`: the offline service-worker source, the MIDI bridge, the iPhone's audio session and the share menu.
 
 ## Audio today
 - The scheduler ticks every 25 ms and schedules grid steps 100 ms ahead, with swing.
@@ -19,6 +19,8 @@ A PWA built with TypeScript, React and Vite, deployed to GitHub Pages by `.githu
 - The live engine plays those voices (pitch-shifted synth or sample) through a master chain: filter, 3-band EQ, delay, reverb.
 - `src/platform/audioSession.ts` is the only place that sets the iPhone's audio session: `playback` while the page makes sound, `auto` while a microphone is open. New code that opens a microphone calls `microphoneOpens()` before and the function it returns after.
 - WAV export mixes the same voice events in pure DSP inside a worker, which has no Web Audio. Each side keeps its own step-length arithmetic, so exports are bit-identical to before the compiler existed.
+
+- `mp3.ts` wraps LAME, compiled to WebAssembly by `wasm-media-encoders`. The worker loads the `.wasm` file only when an MP3 is made; it stays a separate, replaceable file because LAME is LGPL (`app/public/licences/mp3-encoder.txt`).
 
 ## Audio target (`expansion.md` E1 onwards)
 ```text

@@ -3,6 +3,15 @@ export interface WavOptions {
   normalize?: boolean;
 }
 
+/** What brings the loudest sample to −1 dBFS. */
+export function normalGain(left: Float32Array, right: Float32Array): number {
+  let peak = 0;
+  for (let i = 0; i < left.length; i++) {
+    peak = Math.max(peak, Math.abs(Number.isFinite(left[i]) ? left[i] : 0), Math.abs(Number.isFinite(right[i]) ? right[i] : 0));
+  }
+  return peak > 0 ? 0.891250938 / peak : 1;
+}
+
 /** Encode stereo float samples as a 16- or 24-bit PCM WAV file. */
 export function encodeWav(
   left: Float32Array,
@@ -28,13 +37,7 @@ export function encodeWav(
   v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true);
   v.setUint32(24, sampleRate, true); v.setUint32(28, sampleRate * blockAlign, true);
   v.setUint16(32, blockAlign, true); v.setUint16(34, bitDepth, true); str(36, 'data'); v.setUint32(40, dataSize, true);
-  let peak = 0;
-  if (options.normalize) {
-    for (let i = 0; i < n; i++) {
-      peak = Math.max(peak, Math.abs(Number.isFinite(left[i]) ? left[i] : 0), Math.abs(Number.isFinite(right[i]) ? right[i] : 0));
-    }
-  }
-  const gain = options.normalize && peak > 0 ? 0.891250938 / peak : 1;
+  const gain = options.normalize ? normalGain(left, right) : 1;
   const scale = 2 ** (bitDepth - 1) - 1;
   const pcm = (x: number) => Math.round(Math.max(-1, Math.min(1, (Number.isFinite(x) ? x : 0) * gain)) * scale);
   const writeSample = (offset: number, value: number) => {
