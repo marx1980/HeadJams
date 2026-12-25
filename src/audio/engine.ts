@@ -28,6 +28,7 @@ interface SampledNodes {
 export class Engine {
   private ctx?: AudioContext;
   private buffers = new Map<string, AudioBuffer>();
+  private recordingBuffers = new WeakMap<Float32Array, AudioBuffer>();
   private sched?: Scheduler;
   private timer?: number;
   private master?: GainNode;
@@ -236,18 +237,27 @@ export class Engine {
 
   private buffer(def: SoundDef): AudioBuffer | undefined {
     const source = createSoundSource(def);
-    let b = this.buffers.get(source.cacheKey);
-    if (!b) {
-      const ctx = this.ctx!;
-      const data = source.kind === 'sample'
-        ? source.load(ctx.sampleRate, this.getSample)
-        : source.load(ctx.sampleRate);
-      if (!data) return undefined;
-      b = ctx.createBuffer(1, data.length, ctx.sampleRate);
-      b.copyToChannel(data as Float32Array<ArrayBuffer>, 0);
-      this.buffers.set(source.cacheKey, b);
+    if (source.kind === 'synth') {
+      let made = this.buffers.get(source.cacheKey);
+      if (!made) this.buffers.set(source.cacheKey, made = this.toBuffer(source.load(this.ctx!.sampleRate)));
+      return made;
     }
-    return b;
+    // Kept by the recording itself, so an edited one is heard at once.
+    const recording = source.recording(this.getSample);
+    if (!recording) return undefined;
+    let buffer = this.recordingBuffers.get(recording);
+    if (!buffer) {
+      const data = source.load(this.ctx!.sampleRate, this.getSample);
+      if (!data) return undefined;
+      this.recordingBuffers.set(recording, buffer = this.toBuffer(data));
+    }
+    return buffer;
+  }
+
+  private toBuffer(data: Float32Array): AudioBuffer {
+    const buffer = this.ctx!.createBuffer(1, data.length, this.ctx!.sampleRate);
+    buffer.copyToChannel(data as Float32Array<ArrayBuffer>, 0);
+    return buffer;
   }
 
   /** 'running' when sound can be heard; browsers (iOS especially) suspend or interrupt audio until a tap. */

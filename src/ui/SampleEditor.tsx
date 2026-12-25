@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SampleData } from '../library/sampleStorage';
 import {
-  DEFAULT_SAMPLE_SETTINGS, detectSampleBpm, detectSamplePitch, normalizeSampleSettings,
-  detectSampleTrim, processSample, type SampleProcessingSettings,
+  DEFAULT_SAMPLE_SETTINGS, detectSampleBpm, detectSampleTone, normalizeSampleSettings,
+  detectSampleTrim, processSample, tuneTo, type SampleProcessingSettings,
 } from '../library/sampleProcessing';
 import { LOOP_BARS, type SoundDef } from '../model/project';
 import { microphoneOpens } from '../platform/audioSession';
@@ -30,7 +30,7 @@ function Setting({
     <label className="sample-setting">
       {label}<input type="range" min={min} max={max} step={step} value={value}
         onChange={(event) => onChange(Number(event.target.value))} />
-      <output>{value}</output>
+      <output>{Number(value.toFixed(3))}</output>
     </label>
   );
 }
@@ -92,10 +92,11 @@ export function SampleEditor({
     () => original ? processSample(original, sampleRate, settings, bpm) : undefined,
     [original, sampleRate, settings, bpm],
   );
-  const detectedPitch = useMemo(
-    () => original ? detectSamplePitch(original, sampleRate) : undefined,
+  const tone = useMemo(
+    () => original ? detectSampleTone(original, sampleRate) : undefined,
     [original, sampleRate],
   );
+  const detectedPitch = tone === undefined ? undefined : Math.round(tone);
   const waveform = useMemo(() => {
     if (!original?.length) return [];
     const bars = 180;
@@ -460,9 +461,9 @@ export function SampleEditor({
               </select>
             </label>
             <button className="secondary" disabled={detectedPitch === undefined} onClick={() => {
-              if (detectedPitch !== undefined) changeSetting('pitchSemitones', targetNote - detectedPitch);
+              if (tone !== undefined) changeSettings(tuneTo(targetNote, tone, settings.speed));
             }}>Tune to note {detectedPitch === undefined ? '(no clear pitch)' : `(detected MIDI ${detectedPitch})`}</button>
-            <button className="secondary" onClick={() => changeSetting('pitchSemitones', 0)}>Reset pitch</button>
+            <button className="secondary" onClick={() => changeSettings({ pitchSemitones: 0, fineTuneCents: 0 })}>Reset pitch</button>
           </div>
         </details>
         <details className="sample-tool-family">

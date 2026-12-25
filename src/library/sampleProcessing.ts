@@ -83,21 +83,63 @@ function resampleRate(input: Float32Array, rate: number): Float32Array {
   return output;
 }
 
-function stretch(input: Float32Array, factor: number): Float32Array {
+/** How coarse the first look for a matching place is, in samples. */
+const COARSE = 8;
+
+/**
+ * Longer or shorter without changing the pitch. The sound is laid out again in overlapping pieces, each taken from
+ * close to where it should come from, at the place where its wave runs on from the piece before (WSOLA). Without that
+ * the pieces cancel each other and the pitch follows the length.
+ */
+function stretch(input: Float32Array, factor: number, sampleRate: number): Float32Array {
   if (!input.length || Math.abs(factor - 1) < 0.001) return input;
   const output = new Float32Array(Math.max(1, Math.round(input.length * factor)));
-  const weights = new Float32Array(output.length);
-  const frame = Math.min(1024, Math.max(128, 2 ** Math.floor(Math.log2(input.length))));
-  const hop = Math.max(32, Math.floor(frame / 4));
-  for (let outStart = 0; outStart < output.length; outStart += hop) {
-    const inStart = Math.floor(outStart / factor);
-    for (let i = 0; i < frame && outStart + i < output.length && inStart + i < input.length; i++) {
-      const window = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / frame);
-      output[outStart + i] += input[inStart + i] * window;
-      weights[outStart + i] += window;
+  // A piece fades in over one hop and out over the next. It may move by enough to line up the lowest notes (40 Hz).
+  const hop = Math.max(8, Math.min(Math.round(sampleRate * 0.025), input.length >> 2));
+  const reach = Math.min(Math.round(sampleRate * 0.0125), hop);
+  const last = Math.max(0, input.length - hop);
+  const fade = Float32Array.from({ length: hop }, (_, i) => 0.5 - 0.5 * Math.cos(Math.PI * (i + 0.5) / hop));
+  const coarse = new Float32Array(Math.ceil(input.length / COARSE));
+  for (let i = 0; i < input.length; i++) coarse[(i / COARSE) | 0] += input[i];
+
+  /** How well the wave at `at` matches the one at `wanted`: 1 is the same shape. */
+  const match = (wave: Float32Array, wanted: number, at: number, length: number, every: number) => {
+    let product = 0;
+    let energy = 1e-9;
+    for (let i = 0; i < length; i += every) {
+      const value = wave[at + i] ?? 0;
+      product += (wave[wanted + i] ?? 0) * value;
+      energy += value * value;
+    }
+    return product / Math.sqrt(energy);
+  };
+  const best = (wave: Float32Array, wanted: number, from: number, to: number, length: number, every: number) => {
+    let place = from;
+    let score = -Infinity;
+    for (let at = from; at <= to; at++) {
+      const next = match(wave, wanted, at, length, every);
+      if (next > score) { score = next; place = at; }
+    }
+    return place;
+  };
+
+  let source = 0;
+  for (let i = 0; i < Math.min(hop, output.length); i++) output[i] = input[i] ?? 0;
+  for (let start = hop; start < output.length; start += hop) {
+    // Where the piece before runs on, and where this one should come from.
+    const wanted = source + hop;
+    const ideal = Math.min(last, Math.round(start / factor));
+    const low = Math.max(0, ideal - reach);
+    const high = Math.min(last, ideal + reach);
+    if (wanted >= low && wanted <= high) source = wanted;
+    else {
+      const near = best(coarse, Math.round(wanted / COARSE), Math.floor(low / COARSE), Math.ceil(high / COARSE), Math.ceil(hop / COARSE), 1) * COARSE;
+      source = best(input, wanted, Math.max(low, Math.min(high, near - COARSE)), Math.max(low, Math.min(high, near + COARSE)), hop, 2);
+    }
+    for (let i = 0; i < hop && start + i < output.length; i++) {
+      output[start + i] = (input[wanted + i] ?? 0) * (1 - fade[i]) + (input[source + i] ?? 0) * fade[i];
     }
   }
-  for (let i = 0; i < output.length; i++) if (weights[i] > 0) output[i] /= weights[i];
   return output;
 }
 
@@ -205,7 +247,8 @@ export function detectSampleBpm(samples: Float32Array, sampleRate: number): numb
   return estimateBpm(samples, sampleRate);
 }
 
-export function detectSamplePitch(samples: Float32Array, sampleRate: number): number | undefined {
+/** The note a sound is on, as a MIDI number with its fraction: 69.4 is an A4 that is 40 cents sharp. */
+export function detectSampleTone(samples: Float32Array, sampleRate: number): number | undefined {
   if (samples.length < 64 || sampleRate <= 0) return undefined;
   const minLag = Math.max(2, Math.floor(sampleRate / 1000));
   const maxLag = Math.min(Math.floor(sampleRate / 55), Math.floor(samples.length / 2));
@@ -230,7 +273,23 @@ export function detectSamplePitch(samples: Float32Array, sampleRate: number): nu
     }
   }
   if (!bestLag) return undefined;
-  return Math.round(69 + 12 * Math.log2(sampleRate / bestLag / 440));
+  // The best match lies between whole samples.
+  const [before, at, after] = [scores[bestLag - 1], scores[bestLag], scores[bestLag + 1]];
+  const bend = before - 2 * at + after;
+  const lag = bestLag + (bend < 0 ? (before - after) / (2 * bend) : 0);
+  return 69 + 12 * Math.log2(sampleRate / lag / 440);
+}
+
+export function detectSamplePitch(samples: Float32Array, sampleRate: number): number | undefined {
+  const tone = detectSampleTone(samples, sampleRate);
+  return tone === undefined ? undefined : Math.round(tone);
+}
+
+/** Pitch settings that bring a sound to a note. Its speed moves the pitch too. */
+export function tuneTo(note: number, tone: number, speed = 1): Pick<SampleProcessingSettings, 'pitchSemitones' | 'fineTuneCents'> {
+  const semitones = Math.max(-24, Math.min(24, note - tone - 12 * Math.log2(speed)));
+  const pitchSemitones = Math.round(semitones);
+  return { pitchSemitones, fineTuneCents: Math.round((semitones - pitchSemitones) * 100) };
 }
 
 export function detectSampleTrim(samples: Float32Array, threshold = 0.015): [number, number] {
@@ -280,13 +339,13 @@ export function processSample(
 
   if (settings.reverse) output.reverse();
   if (settings.speed !== 1) output = resampleRate(output, settings.speed);
-  if (settings.stretch !== 1) output = stretch(output, settings.stretch);
+  if (settings.stretch !== 1) output = stretch(output, settings.stretch, sampleRate);
   const pitchRate = 2 ** ((settings.pitchSemitones + settings.fineTuneCents / 100) / 12);
-  if (Math.abs(pitchRate - 1) > 0.001) output = stretch(resampleRate(output, pitchRate), pitchRate);
+  if (Math.abs(pitchRate - 1) > 0.001) output = stretch(resampleRate(output, pitchRate), pitchRate, sampleRate);
   if (settings.fitBeats > 0) {
     const targetBpm = inputSettings?.targetBpm === undefined ? projectBpm : settings.targetBpm;
     const beatLength = 60 / bounded(targetBpm, settings.targetBpm, 40, 240);
-    output = stretch(output, (beatLength * settings.fitBeats * sampleRate) / output.length);
+    output = stretch(output, (beatLength * settings.fitBeats * sampleRate) / output.length, sampleRate);
   }
 
   if (settings.highPass > 0) output = highpass(output, sampleRate, settings.highPass);
