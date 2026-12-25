@@ -196,9 +196,10 @@ export function App() {
   const closeSong = () => setOpenMenu(localStorage.getItem(SEEN_KEY) ? null : 'start');
   useEffect(() => openMenu === 'start' ? () => localStorage.setItem(SEEN_KEY, '1') : undefined, [openMenu]);
   const [capturePart, setCapturePart] = useState<CapturePart>('auto');
-  const openCapture = (part: CapturePart = 'auto') => { setCapturePart(part); setOpenMenu('capture'); };
+  const openCapture = (part: CapturePart = 'auto') => { setMessage(''); setCapturePart(part); setOpenMenu('capture'); };
   const closeMenu = useCallback(() => setOpenMenu(null), []);
-  const toggleMenu = (m: OpenMenu) => setOpenMenu((cur) => (cur === m ? null : m));
+  // An earlier message goes when a tile opens: it would lie on its buttons.
+  const toggleMenu = (m: OpenMenu) => { if (openMenu !== m) setMessage(''); setOpenMenu((cur) => (cur === m ? null : m)); };
   /** The track open in the Notes screen, and its open panel. */
   const [songEditing, setSongEditing] = useState(false);
   const [songSheet, setSongSheet] = useState<SongSheetId>();
@@ -1179,7 +1180,7 @@ export function App() {
           onResetProgress={() => { const empty = new Set<string>(); setDoneTutorials(empty); saveDone(empty); }}
           onClose={closeMenu} />
       )}
-      {message && <div className="toast" role="status">{message}
+      {message && <div className="toast" role="status" onClick={(event) => { if (event.target === event.currentTarget) setMessage(''); }}>{message}
         {toastBand && <button onClick={() => { setMessage(''); setSongEditing(false); setSongSheet('band'); setView('song'); }}>Band</button>}
         {toastSend && <button onClick={() => { setMessage(''); void sendFile(toastSend, true); }}>Send</button>}
         {toastUndo && <button onClick={undo}>Undo</button>}</div>}

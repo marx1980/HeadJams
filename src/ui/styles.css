@@ -451,6 +451,20 @@ select.chip { display: block; background-image: none; text-align: center; text-a
 .effect-controls select { width: 100%; box-sizing: border-box; height: 40px; }
 /* Where the bottom of the screen is in use, under the header. */
 .app:is([data-tutorial], :has(.notes-screen)) .toast { top: calc(64px + env(safe-area-inset-top)); bottom: auto; }
+/* With a tile open: below it, where the tab bar was, or beside it on wide screens. */
+@media (max-width: 899px) {
+  .app:has(.header-tile):not([data-tutorial]) .toast { bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .app:has(.toast):not([data-tutorial]) .header-tile:not(.capture-review) { max-height: min(80vh, calc(100dvh - 132px - env(safe-area-inset-top) - env(safe-area-inset-bottom))); }
+  /* After recording the whole screen is in use: on the sketch of the take. */
+  .app:has(.capture-review):not([data-tutorial]) .toast { top: calc(58px + env(safe-area-inset-top)); bottom: auto; }
+}
+@media (max-width: 899px) and (max-height: 480px) { .app:has(.capture-review) .toast { left: 14px; right: 52%; } }
+@media (min-width: 900px) {
+  .app:has(.header-tile:not(.start-tile)) .toast { right: calc(432px + max(12px, (100vw - 1500px) / 2 + 12px)); }
+}
+/* A sheet or the sound picker reaches the bottom: over the header, which waits behind it. */
+.app:has(.sheet, .sound-picker) .toast { top: calc(6px + env(safe-area-inset-top)); bottom: auto; }
+@media (max-height: 480px) and (min-width: 700px) { .app:has(.sheet) .toast { right: 436px; } }
 .performance-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .performance-modes button { min-height: 40px; }
 /* First visit */
